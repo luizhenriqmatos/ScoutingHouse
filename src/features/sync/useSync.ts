@@ -52,6 +52,8 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
   const [clubs, setClubs] = useState<Club[]>(() => readSaved().clubs ?? [])
   const [canCreate, setCanCreate] = useState(true)
   const [clubCategories, setClubCategories] = useState<CategoryId[]>(DEFAULT_CATEGORIES)
+  // Clube já criado numa tentativa que falhou ao salvar as categorias: a próxima tentativa reaproveita, sem duplicar.
+  const [pendingClubId, setPendingClubId] = useState<string | null>(null)
   const [clubsLoaded, setClubsLoaded] = useState(false)
   const [pendingInvite, setPendingInvite] = useState(() => captureInviteFromUrl())
   const [inviteError, setInviteError] = useState('')
@@ -253,8 +255,12 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
     if (!supabase) return 'Indisponível.'
     if (categories.length === 0) return 'Escolha pelo menos uma categoria.'
     try {
-      const id = await createClub(supabase, name)
-      await saveClubCategories(supabase, id, categories)
+      let id = pendingClubId
+      if (!id) { id = await createClub(supabase, name); setPendingClubId(id) }
+      try { await saveClubCategories(supabase, id, categories) } catch (err) {
+        return `O clube foi criado, mas as categorias não foram salvas (${errorText(err)}). Clique em "Criar clube" de novo para salvar só as categorias.`
+      }
+      setPendingClubId(null)
       setClubCategories(CATEGORIES.filter((c) => categories.includes(c)))
       const list = await refreshClubs()
       enterClub(id, list)

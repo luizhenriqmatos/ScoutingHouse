@@ -70,7 +70,8 @@ export function App() {
   function confirmOperator(name: string) {
     setOperator(name)
     rememberOperator(name)
-    if (sync.enabled && sync.session && name !== sync.profileName) void sync.setProfileName(name)
+    // Só preenche o nome da conta se ela ainda não tem um: nunca sobrescreve o nome que o treinador já definiu (usado na assinatura dos relatórios).
+    if (sync.enabled && sync.session && !sync.profileName) void sync.setProfileName(name)
     setOperatorReady(true)
     operatorAsk?.()
     setOperatorAsk(null)
