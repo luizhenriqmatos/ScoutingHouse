@@ -5,8 +5,8 @@ import { resolveTheme } from './theme.ts'
 test('tema: preferência salva vence; sem ela vale o aparelho; sem nada, escuro', () => {
   assert.equal(resolveTheme('light', false), 'light')
   assert.equal(resolveTheme('dark', true), 'dark')
-  assert.equal(resolveTheme(null, true), 'light')
+  assert.equal(resolveTheme(null, true), 'dark')
   assert.equal(resolveTheme(null, false), 'dark')
   assert.equal(resolveTheme(null, null), 'dark')
-  assert.equal(resolveTheme('lixo', true), 'light')
+  assert.equal(resolveTheme('lixo', true), 'dark')
 })

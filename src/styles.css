@@ -1,16 +1,16 @@
 :root{
   /* ActionLog · visual grafite com acentos pastel */
-  --bg:#131316;--surface:#1d1d22;--surface-2:#232328;--surface-3:#2b2b31;
-  --line:#2f2f36;--line-soft:#26262c;
-  --ink:#f4f4f6;--ink-2:#d6d6dc;--muted:#9a9aa4;--faint:#8a8a94;
-  --blue:#a9d9f5;--blue-soft:rgba(169,217,245,.12);--blue-line:rgba(169,217,245,.38);
+  --bg:#181818;--surface:#222222;--surface-2:#2a2a29;--surface-3:#343433;
+  --line:#3a3a39;--line-soft:#2e2e2d;
+  --ink:#F5F4F1;--ink-2:#d9d8d4;--muted:#A8A7A5;--faint:#8f8e8b;
+  --blue:#E95537;--blue-soft:rgba(233,85,55,.14);--blue-line:rgba(233,85,55,.42);
   --pink:#f29ac4;--pink-soft:rgba(242,154,196,.14);
   --green:#86e36a;--green-soft:rgba(134,227,106,.13);--green-line:rgba(134,227,106,.38);
   --red:#ff8f8f;--red-soft:rgba(255,143,143,.13);--red-line:rgba(255,143,143,.38);
   --amber:#f6c66b;--amber-soft:rgba(246,198,107,.13);--amber-line:rgba(246,198,107,.4);
-  --on-accent:#10151a;
+  --on-accent:#181818;
   --r-xl:32px;--r-lg:26px;--r-md:20px;--r-sm:14px;
-  --font:'Plus Jakarta Sans',Inter,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --font:'Inter','Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
   --stripes:repeating-linear-gradient(135deg,rgba(255,255,255,.07) 0 2px,transparent 2px 9px);
 }
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
@@ -851,3 +851,8 @@ button.live-clock{border:0;color:var(--ink);cursor:pointer}
 }
 .theme-toggle{display:inline-grid;place-items:center;min-width:44px;min-height:44px;border-radius:10px;background:var(--surface);color:var(--ink);border:1px solid var(--line)}
 .theme-toggle:hover{border-color:var(--muted)}
+
+
+/* ---------- v3 · tom da página de venda: títulos em Archivo Black, acento laranja ---------- */
+.access-copy h1,.hub-intro h1,.picker-hero h1{font-family:'Archivo Black','Inter',sans-serif;font-weight:900;text-transform:uppercase;letter-spacing:0;line-height:.95}
+.access-copy h1 em{color:var(--blue);font-style:normal}

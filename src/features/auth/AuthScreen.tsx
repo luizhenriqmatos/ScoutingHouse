@@ -24,7 +24,7 @@ export function AuthScreen({ sync }: { sync: SyncApi }) {
             <li><Users size={16} /> Convide treinadores e analistas com o papel certo</li>
           </ul>
         </div>
-        <div className="access-card"><AuthForms sync={sync} onOpenLegal={setLegal} /></div>
+        <div className="access-card"><AuthForms sync={sync} onOpenLegal={setLegal} initialMode={new URLSearchParams(window.location.search).has('cadastro') ? 'up' : 'in'} /></div>
       </section>
       {legal && <LegalDialog kind={legal} onClose={() => setLegal(null)} />}
     </main>

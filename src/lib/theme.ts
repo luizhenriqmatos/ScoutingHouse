@@ -3,10 +3,10 @@ export const THEME_KEY = 'scouthouse.theme'
 
 const isChoice = (value: unknown): value is ThemeChoice => value === 'light' || value === 'dark'
 
-/** Preferência salva; sem ela, o que o aparelho pede (prefers-color-scheme); sem os dois, escuro (a cara atual do app). */
+/** Preferência salva; sem ela, escuro, igual à página de venda (o claro é escolha do usuário no botão). */
 export function resolveTheme(stored: string | null, prefersLight: boolean | null): ThemeChoice {
   if (isChoice(stored)) return stored
-  if (prefersLight === true) return 'light'
+  void prefersLight
   return 'dark'
 }
 
@@ -19,7 +19,7 @@ export function readTheme(): ThemeChoice {
 
 export function applyTheme(theme: ThemeChoice) {
   document.documentElement.dataset.theme = theme
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#ffffff' : '#131316')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#F5F4F1' : '#181818')
 }
 
 export function saveTheme(theme: ThemeChoice) {
