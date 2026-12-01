@@ -27,16 +27,9 @@ export function normalizeEvaluation(raw: unknown): Evaluation | null {
 }
 
 export function freshData(): AppData {
-  return {
-    teamName: '',
-    categories: {
-      'Sub-15': freshCategory(),
-      'Sub-16': freshCategory(),
-      'Sub-17': freshCategory(),
-      'Sub-20': freshCategory(),
-    },
-    tombstones: [],
-  }
+  const categories = {} as AppData['categories']
+  for (const category of CATEGORIES) categories[category] = freshCategory()
+  return { teamName: '', categories, tombstones: [] }
 }
 
 function isCategory(value: string): value is CategoryId {

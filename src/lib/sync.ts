@@ -117,6 +117,7 @@ export function localRows(teamId: string, data: AppData) {
   const out: Array<{ table: 'athletes' | 'calendar_events' | 'scout_sessions' | 'athlete_evaluations'; key: string; row: Row }> = []
   for (const category of CATEGORIES) {
     const c = data.categories[category]
+    if (!c) continue // dado salvo antes de o catálogo crescer
     c.athletes.forEach((a) => out.push({ table: 'athletes', key: rowKey('athletes', a.id), row: athleteRow(teamId, category, a) }))
     c.events.forEach((e) => out.push({ table: 'calendar_events', key: rowKey('calendar_events', e.id), row: eventRow(teamId, category, e) }))
     c.sessions.forEach((s) => out.push({ table: 'scout_sessions', key: rowKey('scout_sessions', s.id), row: sessionRow(teamId, { ...s, category }) }))
@@ -161,7 +162,7 @@ export function mergeRemote(local: AppData, remote: RemoteRows, teamId: string):
     }
   }
 
-  const cat = (c: CategoryId) => data.categories[c]
+  const cat = (c: CategoryId) => data.categories[c] ?? { athletes: [], events: [], stats: {}, sessions: [], evaluations: [] }
   const setCat = (c: CategoryId, patch: Partial<AppData['categories'][CategoryId]>) => { data.categories[c] = { ...cat(c), ...patch } }
 
   apply<Athlete>({ rows: remote.athletes, kind: 'athlete', table: 'athletes', list: (c) => cat(c).athletes, set: (c, items) => setCat(c, { athletes: items }), toEntity: rowAthlete, localTime: (a) => time(a.updatedAt), toRow: (c, a) => athleteRow(teamId, c, a) })
@@ -199,6 +200,7 @@ export function restrictToCategories(data: AppData, allowed: CategoryId[] | null
   for (const category of CATEGORIES) {
     if (allowed.includes(category)) continue
     const c = categories[category]
+    if (!c) continue
     if (c.athletes.length || c.events.length || c.sessions.length || (c.evaluations ?? []).length || Object.keys(c.stats).length) {
       categories[category] = { ...c, athletes: [], events: [], sessions: [], evaluations: [], stats: {} }
       changed = true
@@ -225,6 +227,22 @@ export async function createClub(client: SupabaseClient, name: string): Promise<
   const { data, error } = await client.from('teams').insert({ name: name.trim() || 'Meu clube' }).select('id').single()
   if (error) throw error
   return (data as { id: string }).id
+}
+
+/** Categorias que o clube usa (tabela `categoria`, ativo = true), na ordem do catálogo. */
+export async function listClubCategories(client: SupabaseClient, teamId: string): Promise<CategoryId[]> {
+  const { data, error } = await client.from('categoria').select('nome').eq('clube_id', teamId).eq('ativo', true)
+  if (error) throw error
+  const names = new Set(((data ?? []) as Array<{ nome: string }>).map((r) => r.nome))
+  return CATEGORIES.filter((c) => names.has(c))
+}
+
+/** Liga as categorias escolhidas e desliga as outras. Nunca apaga: desligar só esconde da lista. Só admin (RLS). */
+export async function saveClubCategories(client: SupabaseClient, teamId: string, selected: CategoryId[]): Promise<void> {
+  if (selected.length === 0) throw new Error('Escolha pelo menos uma categoria.')
+  const rows = CATEGORIES.map((nome, index) => ({ clube_id: teamId, nome, ordem: index + 1, ativo: selected.includes(nome) }))
+  const { error } = await client.from('categoria').upsert(rows, { onConflict: 'clube_id,nome' })
+  if (error) throw error
 }
 
 export async function listMyTeams(client: SupabaseClient): Promise<TeamInfo[]> {

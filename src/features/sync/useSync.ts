@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { readMigrated } from '../../lib/storageKeys'
 import type { Session } from '@supabase/supabase-js'
-import { type AppData, type CategoryId, emptyAppData } from '../../types'
+import { type AppData, type CategoryId, CATEGORIES, DEFAULT_CATEGORIES, emptyAppData } from '../../types'
 import { supabase } from '../../lib/supabase'
 import {
   type Club, type Invite, type Member, type Role, type TeamInfo,
-  acceptInvite, canCreateClub, restrictToCategories, setMemberCategories, createClub, createInvite, listInvites, listMembers, listMyClubs, mergeRemote, pullTeam, pushChanges,
+  acceptInvite, canCreateClub, listClubCategories, restrictToCategories, saveClubCategories, setMemberCategories, createClub, createInvite, listInvites, listMembers, listMyClubs, mergeRemote, pullTeam, pushChanges,
   pushTeamName, removeMember, revokeInvite, setMemberRole,
 } from '../../lib/sync'
 
@@ -51,6 +51,7 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
   const [team, setTeam] = useState<TeamInfo | null>(null)
   const [clubs, setClubs] = useState<Club[]>(() => readSaved().clubs ?? [])
   const [canCreate, setCanCreate] = useState(true)
+  const [clubCategories, setClubCategories] = useState<CategoryId[]>(DEFAULT_CATEGORIES)
   const [clubsLoaded, setClubsLoaded] = useState(false)
   const [pendingInvite, setPendingInvite] = useState(() => captureInviteFromUrl())
   const [inviteError, setInviteError] = useState('')
@@ -228,10 +229,33 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
     void refreshClubs()
   }
 
-  const newClub = async (name: string) => {
+  // Categorias que o clube aberto usa. Enquanto carrega (ou sem rede) valem as quatro de sempre.
+  const teamId = team?.id
+  useEffect(() => {
+    if (!supabase || !teamId) return
+    let off = false
+    listClubCategories(supabase, teamId).then((list) => { if (!off && list.length) setClubCategories(list) }).catch(() => undefined)
+    return () => { off = true }
+  }, [teamId])
+
+  /** Admin: liga mais uma categoria do catálogo no clube aberto. */
+  const addCategory = async (category: CategoryId) => {
+    if (!supabase || !team) return 'Indisponível.'
+    const next = CATEGORIES.filter((c) => clubCategories.includes(c) || c === category)
+    try {
+      await saveClubCategories(supabase, team.id, next)
+      setClubCategories(next)
+      return ''
+    } catch (err) { return errorText(err) }
+  }
+
+  const newClub = async (name: string, categories: CategoryId[] = DEFAULT_CATEGORIES) => {
     if (!supabase) return 'Indisponível.'
+    if (categories.length === 0) return 'Escolha pelo menos uma categoria.'
     try {
       const id = await createClub(supabase, name)
+      await saveClubCategories(supabase, id, categories)
+      setClubCategories(CATEGORIES.filter((c) => categories.includes(c)))
       const list = await refreshClubs()
       enterClub(id, list)
       return ''
@@ -305,7 +329,7 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
 
   return {
     enabled: Boolean(supabase), session, status, error, team, clubs, clubsLoaded, canCreate, readOnly, lastSyncAt, pendingInvite, inviteError,
-    recovery, dismissRecovery: () => setRecovery(false), profileName, setProfileName,
+    recovery, dismissRecovery: () => setRecovery(false), profileName, setProfileName, clubCategories, addCategory,
     syncNow: () => pull(), enterClub, leaveClub, newClub, joinWithCode, refreshClubs, signIn, signUp, signOut, requestPasswordReset, setNewPassword, team$,
   }
 }

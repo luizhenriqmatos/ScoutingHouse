@@ -1,0 +1,18 @@
+.operator-backdrop{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:16px;background:rgba(0,0,0,.55)}
+.operator-card{width:min(420px,100%);display:flex;flex-direction:column;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:24px;color:var(--ink)}
+.operator-card .operator-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line);color:var(--blue)}
+.operator-card h2{margin:4px 0 0;font-size:22px;letter-spacing:-.02em}
+.operator-card p{margin:0;color:var(--muted);font-size:14px}
+.operator-card label{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin-top:6px}
+.operator-card input{background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:12px 14px;font-size:15px}
+.operator-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:8px;flex-wrap:wrap}
+.club-setup{display:flex;flex-direction:column;gap:10px;max-width:520px;margin:8px 0 20px}
+.club-setup>label,.category-add>label{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.club-setup>input{background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:12px;padding:12px 14px;font-size:15px}
+.category-chips{border:0;padding:0;margin:4px 0 6px}
+.category-chips legend{padding:0;margin-bottom:8px;font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--muted)}
+.category-chips legend small{text-transform:none;letter-spacing:0;font-weight:500;color:var(--faint);margin-left:6px}
+.chip-row{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:5px;background:var(--surface);border:1px solid var(--line);color:var(--ink);border-radius:999px;padding:8px 14px;font-size:14px;cursor:pointer}
+.chip.on{background:var(--blue-soft);border-color:var(--blue);color:var(--blue);font-weight:700}
+.category-add{display:flex;flex-direction:column;gap:8px;max-width:520px;margin:20px 0 0}

@@ -1,4 +1,4 @@
-export type CategoryId = 'Sub-15' | 'Sub-16' | 'Sub-17' | 'Sub-20'
+export type CategoryId = 'Sub-9' | 'Sub-11' | 'Sub-13' | 'Sub-14' | 'Sub-15' | 'Sub-16' | 'Sub-17' | 'Sub-20' | 'Profissional'
 export type ScoutMode = 'game' | 'finishing'
 export type Foot = 'Direita' | 'Esquerda' | 'Ambidestro'
 export type EventType = 'Jogo' | 'Treino'
@@ -129,7 +129,10 @@ export type AppData = {
   tombstones: Tombstone[]
 }
 
-export const CATEGORIES: CategoryId[] = ['Sub-15', 'Sub-16', 'Sub-17', 'Sub-20']
+/** Catálogo completo: o clube liga as que usa (tabela `categoria`). */
+export const CATEGORIES: CategoryId[] = ['Sub-9', 'Sub-11', 'Sub-13', 'Sub-14', 'Sub-15', 'Sub-16', 'Sub-17', 'Sub-20', 'Profissional']
+/** Categorias que todo clube novo já nasce usando. */
+export const DEFAULT_CATEGORIES: CategoryId[] = ['Sub-15', 'Sub-16', 'Sub-17', 'Sub-20']
 export const FEET: Foot[] = ['Direita', 'Esquerda', 'Ambidestro']
 
 export const GAME_KEYS: GameMetric[] = [
