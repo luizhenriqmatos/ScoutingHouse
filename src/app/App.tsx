@@ -1,0 +1,321 @@
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, BarChart3, CalendarDays, Check, ClipboardCheck, TrendingUp, Users } from 'lucide-react'
+import { positionsText, type PositionCode } from '../lib/match'
+import {
+  type Athlete, type CalendarEvent, type CategoryData, type CategoryId, type Evaluation, type FinishingMetric,
+  type GameMetric, type ScoutMode, type SessionRecord, type Stats, type TabId, type Tombstone,
+  CATEGORIES, freshStats,
+} from '../types'
+import { validateFinishing, validateGame } from '../lib/metrics'
+import { upsertEvent } from '../lib/calendar'
+import { canSeeCategory } from '../lib/sync'
+import { previousOf } from '../lib/evaluations'
+import { downloadBlob } from '../lib/download'
+import { formatDayMonth, todayIso } from '../shared/lib/dates'
+import { uid } from '../shared/lib/ids'
+import { ThemeToggle } from '../shared/ui/ThemeToggle'
+import { STORAGE_KEY, cloneStats, loadData } from './appData'
+import { useOutdated } from './useOutdated'
+import { UpdateGate } from './UpdateGate'
+import { RosterTab } from '../features/athletes/RosterTab'
+import { AthleteFile } from '../features/athletes/AthleteFile'
+import { CalendarTab } from '../features/calendar/CalendarTab'
+import { CategoryPicker } from '../features/clubs/CategoryPicker'
+import { CATEGORY_INFO } from '../features/clubs/categoryInfo'
+import { AuthScreen } from '../features/auth/AuthScreen'
+import { AcceptGate } from '../features/auth/AcceptGate'
+import { useLegalAcceptance } from '../features/auth/useLegalAcceptance'
+import { ProfileScreen } from '../features/clubs/ProfileScreen'
+import { EvaluationsTab } from '../features/evaluations/EvaluationsTab'
+import { EvaluationForm } from '../features/evaluations/EvaluationForm'
+import { LiveMatch } from '../features/live-match/LiveMatch'
+import { PerformanceTab } from '../features/performance/PerformanceTab'
+import { SessionEditor } from '../features/performance/SessionEditor'
+import { ParentReport } from '../features/reports/ParentReport'
+import { SessionReportModal } from '../features/reports/SessionReportModal'
+import { makePdf, reportText } from '../features/reports/sessionReport'
+import { ScoutTab } from '../features/scout/ScoutTab'
+import { SyncPanel, SyncPill } from '../features/sync/SyncPanel'
+import { useSync } from '../features/sync/useSync'
+import type { AppData } from '../types'
+
+/** Limite interno de atletas por categoria em cada clube. */
+const MAX_ATHLETES_PER_CATEGORY = 100
+
+export function App() {
+  const [data, setData] = useState<AppData>(() => loadData())
+  const [category, setCategory] = useState<CategoryId | null>(null)
+  const [tab, setTab] = useState<TabId>('roster')
+  const [mode, setMode] = useState<ScoutMode>('game')
+  const [activeAthleteId, setActiveAthleteId] = useState('')
+  const [scoutDay, setScoutDay] = useState<CalendarEvent | null>(null)
+  const [liveEvent, setLiveEvent] = useState<CalendarEvent | null>(null)
+  const [report, setReport] = useState<SessionRecord | null>(null)
+  const [toast, setToast] = useState('')
+  const [editing, setEditing] = useState<SessionRecord | null>(null)
+  const [syncOpen, setSyncOpen] = useState(false)
+  const sync = useSync(data, setData)
+  const legal = useLegalAcceptance(sync.enabled ? sync.session : null)
+  const outdated = useOutdated()
+  const syncPill = <SyncPill sync={sync} onOpen={() => setSyncOpen(true)} />
+  const [evalTarget, setEvalTarget] = useState<{ athlete: Athlete; existing: Evaluation | null } | null>(null)
+  const [fileAthleteId, setFileAthleteId] = useState('')
+  const [reportAthleteId, setReportAthleteId] = useState('')
+
+  // ---------- botão "voltar" do celular e do navegador ----------
+  // Cada nível aberto (clube, categoria, janela) vira uma entrada no histórico.
+  // Voltar fecha a janela de cima ou sobe um nível, em vez de sair do app.
+  const modalCount = [syncOpen, editing, report, evalTarget, fileAthleteId, reportAthleteId, liveEvent].filter(Boolean).length
+  const depth = (sync.team ? 1 : 0) + (category ? 1 : 0) + modalCount
+  const prevDepth = useRef(depth)
+  const skipPops = useRef(0)
+  const browserPop = useRef(false)
+  const goUp = useRef<() => void>(() => {})
+  goUp.current = () => {
+    if (liveEvent) { setLiveEvent(null); return }
+    if (reportAthleteId) setReportAthleteId('')
+    else if (evalTarget) setEvalTarget(null)
+    else if (fileAthleteId) setFileAthleteId('')
+    else if (editing) setEditing(null)
+    else if (report) setReport(null)
+    else if (syncOpen) setSyncOpen(false)
+    else if (category) setCategory(null)
+    else if (sync.team) void sync.leaveClub()
+  }
+  useEffect(() => {
+    const previous = prevDepth.current
+    if (depth > previous) for (let level = previous; level < depth; level += 1) window.history.pushState({ actionlog: level + 1 }, '')
+    else if (depth < previous) {
+      if (browserPop.current) browserPop.current = false
+      else { skipPops.current += 1; window.history.go(depth - previous) }
+    }
+    prevDepth.current = depth
+  }, [depth])
+  useEffect(() => {
+    const onPop = () => {
+      if (skipPops.current > 0) { skipPops.current -= 1; return }
+      browserPop.current = true
+      goUp.current()
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  const syncPanel = syncOpen ? <SyncPanel sync={sync} onClose={() => setSyncOpen(false)} /> : null
+
+  useEffect(() => {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
+  }, [data])
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = window.setTimeout(() => setToast(''), 2800)
+    return () => window.clearTimeout(timer)
+  }, [toast])
+
+  // D-K: só as categorias liberadas para este membro (admin e membros sem restrição veem todas)
+  const visibleCategories = CATEGORIES.filter((item) => canSeeCategory(sync.team?.categories, item))
+  useEffect(() => { if (category && !visibleCategories.includes(category)) setCategory(null) }, [category, visibleCategories.join()])
+  const current = category ? data.categories[category] : null
+  const activeAthlete = current?.athletes.find((athlete) => athlete.id === activeAthleteId) ?? current?.athletes[0]
+  const activeStats = activeAthlete && current ? current.stats[activeAthlete.id] ?? freshStats() : freshStats()
+
+  function selectCategory(next: CategoryId) {
+    setCategory(next)
+    setTab('roster')
+    setActiveAthleteId(data.categories[next].athletes[0]?.id ?? '')
+    setScoutDay(null)
+  }
+
+  function updateCategory(updater: (value: CategoryData) => CategoryData) {
+    if (!category) return
+    setData((previous) => ({ ...previous, categories: { ...previous.categories, [category]: updater(previous.categories[category]) } }))
+  }
+
+  function tombstone(kind: Tombstone['kind'], id: string) {
+    if (!category) return
+    setData((previous) => ({ ...previous, tombstones: [...previous.tombstones, { kind, id, category, deletedAt: new Date().toISOString() }] }))
+  }
+
+  function addAthlete(input: Athlete) {
+    if (current && current.athletes.length >= MAX_ATHLETES_PER_CATEGORY) { setToast('Esta categoria atingiu o limite de atletas.'); return }
+    const athlete = { ...input, updatedAt: new Date().toISOString() }
+    updateCategory((value) => ({ ...value, athletes: [...value.athletes, athlete], stats: { ...value.stats, [athlete.id]: freshStats() } }))
+    setActiveAthleteId(athlete.id)
+    setToast('Perfil físico adicionado ao elenco')
+  }
+
+  function updateAthlete(input: Athlete) {
+    const athlete = { ...input, updatedAt: new Date().toISOString() }
+    updateCategory((value) => ({ ...value, athletes: value.athletes.map((item) => (item.id === athlete.id ? athlete : item)) }))
+    setToast('Cadastro atualizado')
+  }
+
+  function setAthletePositions(codes: Record<string, string>) {
+    const stamp = new Date().toISOString()
+    updateCategory((value) => ({ ...value, athletes: value.athletes.map((item) => (codes[item.id] && !item.positions.trim() ? { ...item, positions: positionsText(codes[item.id] as PositionCode), updatedAt: stamp } : item)) }))
+    setToast('Posição gravada na ficha dos atletas')
+  }
+
+  function removeAthlete(id: string) {
+    const athlete = current?.athletes.find((item) => item.id === id)
+    if (!athlete || !window.confirm(`Remover ${athlete.name} do elenco? As sessões já finalizadas continuam no histórico e nos indicadores.`)) return
+    updateCategory((value) => {
+      const nextStats = { ...value.stats }
+      delete nextStats[id]
+      return { ...value, athletes: value.athletes.filter((item) => item.id !== id), stats: nextStats }
+    })
+    tombstone('athlete', id)
+    if (activeAthleteId === id) setActiveAthleteId('')
+  }
+
+  function saveCalendarDay(input: CalendarEvent) {
+    const event = { ...input, updatedAt: new Date().toISOString() }
+    // casa pelo id, nunca pela data: outro compromisso do mesmo dia não pode ser substituído
+    updateCategory((value) => ({ ...value, events: upsertEvent(value.events, event) }))
+    setToast(`${event.mdTag || 'Data'} salvo no calendário`)
+  }
+
+  function removeCalendarDay(id: string) {
+    updateCategory((value) => ({ ...value, events: value.events.filter((event) => event.id !== id) }))
+    tombstone('event', id)
+    if (scoutDay?.id === id) setScoutDay(null)
+    setToast('Data removida do calendário')
+  }
+
+  function startScout(event: CalendarEvent, nextMode: ScoutMode) {
+    if (nextMode === 'game' && event.type === 'Jogo' && sync.team && sync.session) {
+      setLiveEvent(event)
+      return
+    }
+    setScoutDay(event)
+    setMode(nextMode)
+    setTab('scout')
+    setToast(`${nextMode === 'game' ? 'Scout de jogo' : 'Treino de finalização'} aberto em ${event.mdTag}`)
+  }
+
+  function increment(metric: GameMetric | FinishingMetric, amount = 1) {
+    if (!category || !activeAthlete) return
+    updateCategory((value) => {
+      const stats = cloneStats(value.stats[activeAthlete.id] ?? freshStats())
+      if (mode === 'game') stats.game[metric as GameMetric] = Math.max(0, stats.game[metric as GameMetric] + amount)
+      else stats.finishing[metric as FinishingMetric] = Math.max(0, stats.finishing[metric as FinishingMetric] + amount)
+      return { ...value, stats: { ...value.stats, [activeAthlete.id]: stats } }
+    })
+  }
+
+  function resetStats() {
+    if (!category || !activeAthlete) return
+    if (!window.confirm(`Zerar os contadores de ${activeAthlete.name}?`)) return
+    updateCategory((value) => ({ ...value, stats: { ...value.stats, [activeAthlete.id]: freshStats() } }))
+    setToast('Contadores zerados')
+  }
+
+  function saveMatchSessions(sessions: SessionRecord[]) {
+    if (!category || sessions.length === 0) return
+    const ids = new Set(sessions.map((s) => s.id))
+    updateCategory((value) => ({ ...value, sessions: [...sessions, ...value.sessions.filter((s) => !ids.has(s.id))] }))
+  }
+
+  function finishSession() {
+    if (!category || !activeAthlete) {
+      setToast('Cadastre e selecione um atleta antes de finalizar')
+      return
+    }
+    const validation = mode === 'game' ? validateGame(activeStats.game) : validateFinishing(activeStats.finishing, activeAthlete.dominantFoot)
+    if (validation.errors.length) {
+      setToast(`Corrija antes de finalizar: ${validation.errors[0]}`)
+      return
+    }
+    const total = mode === 'game' ? Object.values(activeStats.game).reduce((a, b) => a + b, 0) : Object.values(activeStats.finishing).reduce((a, b) => a + b, 0)
+    if (total === 0 && !window.confirm(`Nenhuma ação registrada para ${activeAthlete.name}. Finalizar mesmo assim?`)) return
+    const session: SessionRecord = {
+      id: uid('session'),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      category,
+      mode,
+      athleteId: activeAthlete.id,
+      athleteName: activeAthlete.name,
+      dominantFootSnapshot: activeAthlete.dominantFoot,
+      calendarDate: scoutDay?.date ?? todayIso(),
+      periodizationTag: scoutDay?.mdTag ?? '',
+      eventTitle: scoutDay?.title ?? '',
+      eventId: scoutDay?.id ?? '',
+      eventType: scoutDay?.type ?? '',
+      stats: cloneStats(activeStats),
+      schemaVersion: 2,
+    }
+    updateCategory((value) => ({ ...value, sessions: [session, ...value.sessions], stats: { ...value.stats, [activeAthlete.id]: freshStats() } }))
+    setReport(session)
+  }
+
+  function updateSession(id: string, stats: Stats) {
+    updateCategory((value) => ({ ...value, sessions: value.sessions.map((item) => item.id === id ? { ...item, stats: cloneStats(stats), updatedAt: new Date().toISOString() } : item) }))
+    setEditing(null)
+    setToast('Sessão atualizada. Indicadores recalculados.')
+  }
+
+  function deleteSession(session: SessionRecord) {
+    if (!window.confirm(`Excluir a sessão de ${session.athleteName} em ${formatDayMonth(session.calendarDate)}? Os indicadores serão recalculados.`)) return
+    updateCategory((value) => ({ ...value, sessions: value.sessions.filter((item) => item.id !== session.id) }))
+    tombstone('session', session.id)
+    setToast('Sessão excluída')
+  }
+
+  function saveEvaluation(evaluation: Evaluation) {
+    updateCategory((value) => {
+      const list = value.evaluations ?? []
+      const exists = list.some((item) => item.id === evaluation.id)
+      return { ...value, evaluations: (exists ? list.map((item) => (item.id === evaluation.id ? evaluation : item)) : [...list, evaluation]).sort((a, b) => a.date.localeCompare(b.date)) }
+    })
+    setEvalTarget(null)
+    setToast('Avaliação salva')
+  }
+
+  function deleteEvaluation(evaluation: Evaluation) {
+    if (!window.confirm(`Excluir a avaliação de ${evaluation.athleteName} de ${formatDayMonth(evaluation.date)}?`)) return
+    updateCategory((value) => ({ ...value, evaluations: (value.evaluations ?? []).filter((item) => item.id !== evaluation.id) }))
+    tombstone('evaluation', evaluation.id)
+    setToast('Avaliação excluída')
+  }
+
+
+  async function copyReport(session: SessionRecord) {
+    try {
+      if (!navigator.clipboard) throw new Error('clipboard-unavailable')
+      await navigator.clipboard.writeText(reportText(session))
+      setToast('Relatório copiado para compartilhar')
+    } catch {
+      setToast('Não foi possível copiar automaticamente')
+    }
+  }
+
+  function downloadReport(session: SessionRecord) {
+    downloadBlob(`scouthouse-${session.category.toLowerCase()}-${session.periodizationTag || 'sessao'}-${session.athleteName.toLowerCase().replace(/\s+/g, '-')}.pdf`, makePdf(reportText(session)))
+    setToast('PDF gerado')
+  }
+
+  if (outdated) return <UpdateGate />
+  if (sync.enabled && !sync.session) return <AuthScreen sync={sync} />
+  if (sync.enabled && !sync.recovery && legal.status === 'checking') return <main className="app-shell"><p className="report-meta" role="status">Carregando…</p></main>
+  if (sync.enabled && !sync.recovery && legal.status === 'needed') return <AcceptGate sync={sync} onAccept={legal.accept} />
+  if (sync.enabled && (!sync.team || sync.recovery)) return <ProfileScreen sync={sync} />
+
+  if (!category || !current) return <><CategoryPicker data={data} categories={visibleCategories} onSelect={selectCategory} syncPill={syncPill} clubName={sync.team?.name || data.teamName} onBack={() => { setCategory(null); void sync.leaveClub() }} />{syncPanel}</>
+
+  const evaluations = current.evaluations ?? []
+  const evaluator = sync.profileName || sync.session?.user.email || ''
+  const fileAthlete = current.athletes.find((a) => a.id === fileAthleteId)
+  const reportAthlete = current.athletes.find((a) => a.id === reportAthleteId)
+  const lastEvalOf = (athleteId: string) => evaluations.filter((e) => e.athleteId === athleteId).sort((a, b) => a.date.localeCompare(b.date)).pop() ?? null
+
+  return <main className={`app-shell hub-${tab}`}><header className="app-header"><button className="back-button" onClick={() => setCategory(null)} type="button" aria-label="Voltar para as categorias"><span className="back-icon"><ArrowLeft size={18} /></span><span className="back-text">Categorias</span></button><div className="header-brand"><span className="brand-mark">S</span><span className="wordmark">SCOUTHOUSE</span></div><div className="header-context"><span className="hs-team">{data.teamName || 'Meu time'}</span><label className="sr-only" htmlFor="category-switch">Trocar categoria</label><select id="category-switch" className="chip-select category-switch" value={category} onChange={(event) => { const keep = tab; selectCategory(event.target.value as CategoryId); setTab(keep) }}>{visibleCategories.map((item) => <option key={item} value={item}>{item}</option>)}</select></div><ThemeToggle />{syncPill}</header><section className="hub-intro"><div><div className="eyebrow">HUB DE CATEGORIA · {CATEGORY_INFO[category].tone.toUpperCase()}</div><h1>{category}<span>.</span></h1><p>Elenco, periodização e registro de ações em um único espaço.</p></div><div className="team-field"><label htmlFor="team-name">Nome do time</label><input id="team-name" value={data.teamName} onChange={(event) => setData((previous) => ({ ...previous, teamName: event.target.value }))} placeholder="Nome do time" /></div></section><nav className="tabs" aria-label="Navegação do hub">{([
+  ['roster', Users, 'Elenco', 'Elenco', current.athletes.length],
+  ['calendar', CalendarDays, 'Calendário MD', 'Agenda', current.events.length],
+  ['scout', BarChart3, 'Central de Scout', 'Scout', current.sessions.length],
+  ['performance', TrendingUp, 'Desempenho', 'Números', null],
+  ['evaluations', ClipboardCheck, 'Avaliações', 'Avaliar', evaluations.length],
+] as Array<[TabId, typeof Users, string, string, number | null]>).map(([id, Icon, label, short, count]) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => { setTab(id); window.scrollTo({ top: 0 }) }} type="button"><Icon size={17} /><span className="tab-label">{label}</span><span className="tab-short">{short}</span>{count !== null && <b>{count}</b>}</button>)}</nav>{tab === 'roster' && <RosterTab athletes={current.athletes} activeId={activeAthlete?.id ?? ''} onActive={setActiveAthleteId} onAdd={addAthlete} onUpdate={updateAthlete} onRemove={removeAthlete} onOpenFile={setFileAthleteId} />}{tab === 'evaluations' && <EvaluationsTab athletes={current.athletes} evaluations={evaluations} today={todayIso()} readOnly={sync.readOnly} onNew={(athlete) => setEvalTarget({ athlete, existing: null })} onOpenFile={(athlete) => setFileAthleteId(athlete.id)} onReport={(athlete) => setReportAthleteId(athlete.id)} />}{fileAthlete && <AthleteFile athlete={fileAthlete} category={category} sessions={current.sessions} evaluations={evaluations} readOnly={sync.readOnly} onNewEvaluation={() => setEvalTarget({ athlete: fileAthlete, existing: null })} onEditEvaluation={(evaluation) => setEvalTarget({ athlete: fileAthlete, existing: evaluation })} onDeleteEvaluation={deleteEvaluation} onReport={() => setReportAthleteId(fileAthlete.id)} onClose={() => setFileAthleteId('')} />}{evalTarget && <EvaluationForm athlete={evalTarget.athlete} existing={evalTarget.existing} previous={evalTarget.existing ? previousOf(evaluations, evalTarget.existing) : lastEvalOf(evalTarget.athlete.id)} evaluator={evaluator} today={todayIso()} onSave={saveEvaluation} onClose={() => setEvalTarget(null)} />}{reportAthlete && <ParentReport athlete={reportAthlete} roster={current.athletes} teamId={sync.team?.id ?? null} readOnly={sync.readOnly} category={category} clubName={sync.team?.name || data.teamName} coachName={sync.profileName} sessions={current.sessions} evaluations={evaluations} today={todayIso()} onClose={() => setReportAthleteId('')} />}{tab === 'calendar' && <CalendarTab events={current.events} onSaveDay={saveCalendarDay} onRemoveDay={removeCalendarDay} onStartScout={startScout} />}{tab === 'scout' && <ScoutTab mode={mode} setMode={setMode} scoutDay={scoutDay} onClearContext={() => setScoutDay(null)} onOpenCalendar={() => setTab('calendar')} athletes={current.athletes} activeAthlete={activeAthlete} stats={activeStats} onActive={setActiveAthleteId} onIncrement={increment} onReset={resetStats} onFinish={finishSession} />}{tab === 'performance' && <PerformanceTab category={category} athletes={current.athletes} sessions={current.sessions} onEdit={setEditing} onDelete={deleteSession} />}{editing && <SessionEditor session={editing} onSave={(stats) => updateSession(editing.id, stats)} onClose={() => setEditing(null)} />}{report && <SessionReportModal session={report} onClose={() => setReport(null)} onCopy={copyReport} onDownload={downloadReport} />}{liveEvent && category && sync.team && sync.session && <LiveMatch onPositions={setAthletePositions} teamId={sync.team.id} clubName={sync.team.name || data.teamName} category={category} event={liveEvent} athletes={current.athletes} user={{ id: sync.session.user.id, name: sync.profileName || sync.session.user.email || 'Observador' }} readOnly={sync.readOnly} onClose={() => setLiveEvent(null)} onSessions={saveMatchSessions} />}{syncPanel}{toast && <div className="toast"><Check size={16} /> {toast}</div>}</main>
+}
+
+export default App

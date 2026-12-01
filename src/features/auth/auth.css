@@ -1,0 +1,16 @@
+.auth-form label{display:flex;flex-direction:column;gap:6px}
+.auth-form input[aria-invalid="true"]{border-color:var(--red)}
+.field-error{color:var(--red);font-size:12px;font-weight:600;letter-spacing:0;text-transform:none}
+.legal-check{margin:6px 0 4px}
+.legal-check label{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-size:14px;line-height:1.5;color:var(--ink);text-transform:none;letter-spacing:0;font-weight:500}
+.legal-check input[type="checkbox"]{width:20px;height:20px;margin:2px 0 0;flex:none;accent-color:var(--blue)}
+.legal-check.has-error label{color:var(--red)}
+.legal-check .link-button{display:inline;padding:0;font:inherit;font-weight:700;text-decoration:underline;color:var(--blue)}
+.auth-legal-foot{margin:14px 0 0;font-size:12px;color:var(--muted);line-height:1.5}
+.auth-legal-foot .link-button{display:inline;padding:0;font:inherit;text-decoration:underline}
+.accept-card{display:flex;flex-direction:column;gap:12px}
+.accept-title{font-size:clamp(26px,4vw,34px);letter-spacing:-.04em;margin:0;line-height:1.1}
+/* mais específico que ".sync-form label" (caixa-alta e coluna), para o aceite ler como frase normal */
+.auth-form .legal-check label,.accept-card .legal-check label{display:flex;flex-direction:row;align-items:flex-start;gap:10px;font-size:14px;line-height:1.5;text-transform:none;letter-spacing:0;font-weight:500;color:var(--ink)}
+.auth-form .legal-check.has-error label,.accept-card .legal-check.has-error label{color:var(--ink)}
+.legal-check .field-error{display:block;margin-top:6px}

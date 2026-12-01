@@ -1,16 +1,19 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import App from './App'
-import { PublicReport } from './components/PublicReport'
+import App from './app/App'
+import { PublicReport } from './features/reports/PublicReport'
+import { LegalPage, isLegalKind } from './features/legal'
 import './styles.css'
 import { applyTheme, readTheme } from './lib/theme'
 
 applyTheme(readTheme())
 
-const reportToken = new URLSearchParams(window.location.search).get('r')
+const params = new URLSearchParams(window.location.search)
+const reportToken = params.get('r')
+const legalPage = params.get('pagina')
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    {reportToken ? <PublicReport token={reportToken} /> : <App />}
+    {isLegalKind(legalPage) ? <LegalPage kind={legalPage} /> : reportToken ? <PublicReport token={reportToken} /> : <App />}
   </StrictMode>,
 )

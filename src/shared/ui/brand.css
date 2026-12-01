@@ -1,0 +1,5 @@
+.topline-actions{margin-left:auto;display:flex;align-items:center;gap:10px}
+.topline-actions .topline-sync,.topline-actions .status-pill{margin-left:0}
+.topline-sync+.theme-toggle{margin-left:10px}
+.update-gate-theme{position:fixed;top:16px;right:16px}
+.live-bar-meta .theme-toggle{margin-left:auto;min-width:36px;min-height:36px}

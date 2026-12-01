@@ -1,0 +1,13 @@
+import { Clipboard, FileDown, MessageCircle, Tag, X } from 'lucide-react'
+import { finishingRates, formatPct, gameRates, sumFinishing, sumGame } from '../../lib/metrics'
+import { formatDateTime, formatDayMonth } from '../../shared/lib/dates'
+import type { SessionRecord } from '../../types'
+import { GAME_METRICS } from '../scout/gameMetrics'
+import { reportTitle } from './sessionReport'
+
+export function SessionReportModal({ session, onClose, onCopy, onDownload }: { session: SessionRecord; onClose: () => void; onCopy: (session: SessionRecord) => void; onDownload: (session: SessionRecord) => void }) {
+  const isGame = session.mode === 'game'
+  const f = session.stats.finishing
+  const kindLabel = isGame ? 'Scout de Jogo' : 'Treino de Finalização'
+  return <div className="modal-backdrop" role="presentation"><div className="report-modal" role="dialog" aria-modal="true" aria-labelledby="report-title"><div className="modal-top"><span className="status-pill"><i /> sessão finalizada</span><button className="icon-button" onClick={onClose} type="button" aria-label="Fechar relatório"><X size={18} /></button></div><div className="eyebrow">RELATÓRIO CONSOLIDADO</div><h2 id="report-title">{isGame ? 'Leitura de jogo.' : 'Treino registrado.'}</h2><div className="report-session-label"><Tag size={15} /> {session.periodizationTag || 'Sessão avulsa'} · {formatDayMonth(session.calendarDate)} · {session.category}</div><p className="report-meta">{kindLabel} · {session.athleteName} · {formatDateTime(session.createdAt)}</p><div className="report-summary">{isGame ? <>{GAME_METRICS.slice(0, 6).map(({ key, label }) => <div key={key}><span>{label}</span><strong>{session.stats.game[key]}</strong></div>)}</> : <><div><span>Finalizações</span><strong>{f.dominantFinishes + f.nonDominantFinishes}</strong></div><div><span>No gol</span><strong>{f.dominantOnTarget + f.nonDominantOnTarget}</strong></div><div><span>Gols</span><strong>{f.dominantGoals + f.nonDominantGoals}</strong></div></>}</div><div className="report-rates">{(isGame ? gameRates(sumGame([session])) : finishingRates(sumFinishing([session]), session.dominantFootSnapshot === 'Ambidestro')).map((rate) => <div key={rate.key}><span>{rate.label}</span><strong>{formatPct(rate.value)}</strong></div>)}</div><div className="modal-actions"><button className="secondary-button" onClick={() => onDownload(session)} type="button"><FileDown size={16} /> Baixar PDF</button><button className="primary-button" onClick={() => onCopy(session)} type="button"><MessageCircle size={16} /> Copiar para WhatsApp</button></div><div className="report-foot"><Clipboard size={14} /> {reportTitle(session)}</div></div></div>
+}
