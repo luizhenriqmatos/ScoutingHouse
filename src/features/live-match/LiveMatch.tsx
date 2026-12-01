@@ -182,8 +182,6 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
           await refresh()
         }
         if (alive && row.status === 'preparing' && row.commanderUserId === user.id) {
-          const bundle = await fetchMatchBundle(row.id).catch(() => null)
-          if (alive && bundle && bundle.players.length === 0) setView('lineup')
         }
       } catch (e) {
         if (alive) setError(e instanceof Error ? e.message : 'Não foi possível abrir o jogo.')
@@ -615,7 +613,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
             </div>
 
             {players.length === 0 ? (
-              <div className="live-empty">{isCommander ? <><p>Monte a relação do jogo para começar.</p><button className="primary-button" onClick={() => setView('lineup')} type="button"><Users size={16} /> Montar relação</button></> : <p>Aguardando o comando montar a relação. A tela atualiza sozinha.</p>}</div>
+              <div className="live-empty">{isCommander ? <><p>Relação ainda não montada. Você pode montar agora ou depois; ela só é exigida para iniciar o cronômetro.</p><button className="primary-button" onClick={() => setView('lineup')} type="button"><Users size={16} /> Montar relação</button></> : <p>Aguardando o comando montar a relação. A tela atualiza sozinha.</p>}</div>
             ) : fieldList.length === 0 ? (
               <div className="live-empty"><p>Nenhum atleta em campo neste setor.</p></div>
             ) : (
