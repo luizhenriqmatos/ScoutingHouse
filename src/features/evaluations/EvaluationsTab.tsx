@@ -55,7 +55,7 @@ export function EvaluationsTab({ athletes, evaluations, today, readOnly, onNew, 
                 <td className="row-actions stack-actions">
                   {!readOnly && <button className="secondary-button compact" onClick={() => onNew(athlete)} type="button"><Plus size={14} /> Avaliar</button>}
                   <button className="icon-button" onClick={() => onOpenFile(athlete)} type="button" aria-label={`Histórico de ${athlete.name}`}><FolderOpen size={14} /></button>
-                  <button className="icon-button" onClick={() => onReport(athlete)} type="button" aria-label={`Relatório para os pais de ${athlete.name}`}><FileText size={14} /></button>
+                  <button className="icon-button" onClick={() => onReport(athlete)} type="button" aria-label={`Relatório de ${athlete.name}`}><FileText size={14} /></button>
                 </td>
               </tr>
             ))}</tbody>

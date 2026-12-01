@@ -105,7 +105,7 @@ export function ParentReport({ athlete, roster, category, clubName, coachName, t
     <div className="modal-backdrop" role="presentation">
       <div className="report-modal parent-modal" role="dialog" aria-modal="true" aria-labelledby="parent-title">
         <div className="modal-top no-print">
-          <span className="status-pill"><i /> relatório para os pais</span>
+          <span className="status-pill"><i /> relatório do atleta</span>
           <button className="icon-button" onClick={onClose} type="button" aria-label="Fechar relatório"><X size={18} /></button>
         </div>
 

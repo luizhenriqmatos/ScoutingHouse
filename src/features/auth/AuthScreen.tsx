@@ -17,8 +17,8 @@ export function AuthScreen({ sync }: { sync: SyncApi }) {
       <section className="access-grid">
         <div className="access-copy">
           <div className="eyebrow">DESENVOLVIMENTO DE ATLETAS DE BASE</div>
-          <h1>Evolução que<br /><em>os pais enxergam.</em></h1>
-          <p>Avaliações periódicas, histórico de cada atleta e relatórios prontos para enviar aos responsáveis.</p>
+          <h1>Cada atleta,<br /><em>cada evolução registrada.</em></h1>
+          <p>Avaliações periódicas, histórico de cada atleta e scout de jogo, tudo organizado para a sua comissão técnica.</p>
           <ul className="access-points">
             <li><ShieldCheck size={16} /> Dados do clube salvos na nuvem, acessíveis só pela sua comissão</li>
             <li><Users size={16} /> Convide treinadores e analistas com o papel certo</li>

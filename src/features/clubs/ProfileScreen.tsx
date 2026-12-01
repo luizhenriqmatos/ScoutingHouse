@@ -39,7 +39,7 @@ export function ProfileScreen({ sync }: { sync: SyncApi }) {
   async function saveName() {
     if (name.trim() === sync.profileName) return
     const err = await sync.setProfileName(name)
-    setMessage(err ? { tone: 'error', text: err } : { tone: 'info', text: 'Nome salvo. Ele aparece como assinatura nos relatórios para os pais.' })
+    setMessage(err ? { tone: 'error', text: err } : { tone: 'info', text: 'Nome salvo. Ele aparece como assinatura nos relatórios.' })
   }
 
   const firstName = (sync.profileName || sync.session?.user.email || '').split(/[\s@]/).filter((part) => part && !part.endsWith('.'))[0] ?? ''
@@ -54,7 +54,7 @@ export function ProfileScreen({ sync }: { sync: SyncApi }) {
       </section>
 
       <section className="profile-name">
-        <label htmlFor="profile-name">Seu nome <small>aparece nos relatórios para os pais</small></label>
+        <label htmlFor="profile-name">Seu nome <small>aparece nos relatórios</small></label>
         <div className="invite-row">
           <input id="profile-name" value={name} onChange={(e) => setName(e.target.value)} onBlur={() => void saveName()} placeholder="Ex.: Prof. Marcos Teixeira" />
         </div>

@@ -13,7 +13,7 @@ type Props = {
   onClose: () => void
 }
 
-/** Avaliação periódica: nota de 1 a 5 por critério + observações que alimentam o relatório dos pais. */
+/** Avaliação periódica: nota de 1 a 5 por critério + observações que alimentam o relatório do atleta. */
 export function EvaluationForm({ athlete, existing, previous, evaluator, today, onSave, onClose }: Props) {
   const [date, setDate] = useState(existing?.date ?? today)
   const [period, setPeriod] = useState(existing?.period ?? periodLabel(today))
@@ -84,7 +84,7 @@ export function EvaluationForm({ athlete, existing, previous, evaluator, today, 
           <label htmlFor="eval-strengths">Pontos fortes<textarea id="eval-strengths" value={strengths} onChange={(e) => setStrengths(e.target.value)} placeholder="O que o atleta já faz bem" rows={2} /></label>
           <label htmlFor="eval-improve">O que estamos trabalhando<textarea id="eval-improve" value={improvements} onChange={(e) => setImprovements(e.target.value)} placeholder="Aspectos a desenvolver" rows={2} /></label>
           <label htmlFor="eval-goals">Metas para o próximo período<textarea id="eval-goals" value={goals} onChange={(e) => setGoals(e.target.value)} placeholder="Ex.: usar mais a perna esquerda no passe curto" rows={2} /></label>
-          <label htmlFor="eval-note">Mensagem para os responsáveis<textarea id="eval-note" value={coachNote} onChange={(e) => setCoachNote(e.target.value)} placeholder="Texto curto que entra no relatório dos pais" rows={2} /></label>
+          <label htmlFor="eval-note">Observação do treinador<textarea id="eval-note" value={coachNote} onChange={(e) => setCoachNote(e.target.value)} placeholder="Texto curto que entra no relatório do atleta" rows={2} /></label>
         </div>
 
         <div className="rate-strip"><span>Critérios avaliados: <b>{filled}/{CRITERIA.length}</b></span><span>Média geral: <b>{formatScore(overall(draft))}</b></span></div>

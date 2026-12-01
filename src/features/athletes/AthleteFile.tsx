@@ -61,7 +61,7 @@ export function AthleteFile({ athlete, category, sessions, evaluations, readOnly
           </div>
           <div className="file-actions">
             {!readOnly && <button className="secondary-button" onClick={onNewEvaluation} type="button"><Plus size={15} /> Nova avaliação</button>}
-            <button className="primary-button" onClick={onReport} type="button"><FileText size={15} /> Relatório para os pais</button>
+            <button className="primary-button" onClick={onReport} type="button"><FileText size={15} /> Relatório do atleta</button>
           </div>
         </div>
 
