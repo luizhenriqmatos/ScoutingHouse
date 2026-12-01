@@ -21,6 +21,16 @@ type Props = {
   onCancel: () => void
 }
 
+/** Camisa em SVG com o número, no lugar da bolinha. Vazia: contorno tracejado. */
+function Shirt3({ number, filled }: { number: string; filled: boolean }) {
+  return (
+    <svg className={`shirt3 ${filled ? 'on' : ''}`} viewBox="0 0 48 44" aria-hidden="true">
+      <path d="M17 3 8 7 1 15l6 7 5-3v22h24V19l5 3 6-7-7-8-9-4c-1 3-4 5-7 5s-6-2-7-5z" />
+      <text x="24" y="31" textAnchor="middle">{number}</text>
+    </svg>
+  )
+}
+
 const firstName = (name: string) => (name.trim().split(/\s+/)[0] ?? '').slice(0, 10)
 
 /** Escalação em campo (estilo FIFA/PES): toque no atleta e depois no lugar do campo. Quem não tem posição cadastrada é escalado aqui. */
@@ -172,60 +182,69 @@ export function LineupBoard({ athletes, players, started, onSave, onCancel, load
       {athletes.length === 0 && <p className="live-muted">Cadastre atletas no Elenco desta categoria primeiro.</p>}
 
       <div className="board-layout">
-      <div className="pitch" role="group" aria-label={`Campo, formação ${formation.label}`}>
-        <i className="pitch-box top" /><i className="pitch-box bottom" /><i className="pitch-circle" />
-        {formation.slots.map((slot) => {
-          const athlete = byId.get(assign[slot.id] ?? '')
-          const isSel = !!athlete && selected === athlete.id
-          return (
-            <button
-              key={slot.id} type="button" disabled={started} data-slot={slot.id}
-              onPointerDown={athlete ? (e) => startDrag(e, athlete.id) : undefined}
-              className={`slot ${athlete ? 'filled' : 'empty'} ${isSel ? 'selected' : ''} ${selected && !isSel ? 'target' : ''} ${hoverSlot === slot.id ? 'hover' : ''} ${drag && athlete?.id === drag.id ? 'dragging' : ''}`}
-              style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
-              onClick={() => tapSlot(slot.id)}
-              aria-label={athlete ? `${slotLabel(slot.id)}: ${athlete.name}` : `${slotLabel(slot.id)}: vazio`}
-            >
-              <span className="slot-dot" data-handle>{athlete ? (athlete.number || firstName(athlete.name).slice(0, 1)) : '+'}</span>
-              <span className="slot-name">{athlete ? firstName(athlete.name) : slot.code}</span>
-              {athlete && <small className="slot-code">{slot.code}</small>}
-            </button>
-          )
-        })}
-      </div>
+        {selectedAthlete ? (
+          <div className="player-card" role="status">
+            <Shirt3 number={selectedAthlete.number || '—'} filled />
+            <div className="player-card-info">
+              <span className="pos-tag">{selectedAthlete.positions || 'sem posição'}</span>
+              <strong>{selectedAthlete.name}</strong>
+              <small>{[selectedAthlete.age && `${selectedAthlete.age} anos`, selectedAthlete.dominantFoot && `pé ${String(selectedAthlete.dominantFoot).toLowerCase()}`].filter(Boolean).join(' · ') || (selectedOnPitch ? 'Toque em outro lugar para trocar' : 'Toque num lugar do campo')}</small>
+            </div>
+            <div className="player-card-actions">
+              {selectedOnPitch && !started && <button className="secondary-button" onClick={() => takeOff(selectedAthlete.id)} type="button"><Shirt size={14} /> Tirar do campo</button>}
+              {!selectedOnPitch && (
+                <>
+                  <button className={`chip-button ${bench.get(selectedAthlete.id) !== 'out' ? 'on' : ''}`} onClick={() => setBenchState(selectedAthlete.id, 'reserve')} type="button">Banco</button>
+                  <button className={`chip-button ${bench.get(selectedAthlete.id) === 'out' ? 'on' : ''}`} onClick={() => setBenchState(selectedAthlete.id, 'out')} type="button">Fora da relação</button>
+                </>
+              )}
+              <button className="icon-button" onClick={() => setSelected(null)} type="button" aria-label="Cancelar seleção"><X size={14} /></button>
+            </div>
+          </div>
+        ) : (
+          <p className="board-hint">{started ? 'Titulares não mudam com o jogo rolando. Use as substituições.' : 'Arraste o atleta do banco para o lugar dele no campo, ou toque no atleta e depois no lugar. Arraste um titular para trocar de lugar, ou de volta ao banco para tirar.'}</p>
+        )}
 
-      <div className="board-side">
-      {selectedAthlete ? (
-        <div className="board-bar" role="status">
-          <span><strong>{selectedAthlete.name}</strong>{selectedOnPitch ? ' · toque em outro lugar para trocar' : ' · toque num lugar do campo'}</span>
-          {selectedOnPitch && !started && <button className="secondary-button" onClick={() => takeOff(selectedAthlete.id)} type="button"><Shirt size={14} /> Tirar do campo</button>}
-          {!selectedOnPitch && (
-            <>
-              <button className={`chip-button ${bench.get(selectedAthlete.id) !== 'out' ? 'on' : ''}`} onClick={() => setBenchState(selectedAthlete.id, 'reserve')} type="button">Banco</button>
-              <button className={`chip-button ${bench.get(selectedAthlete.id) === 'out' ? 'on' : ''}`} onClick={() => setBenchState(selectedAthlete.id, 'out')} type="button">Fora da relação</button>
-            </>
-          )}
-          <button className="icon-button" onClick={() => setSelected(null)} type="button" aria-label="Cancelar seleção"><X size={14} /></button>
+        <div className="pitch" role="group" aria-label={`Campo, formação ${formation.label}`}>
+          <i className="pitch-box top" /><i className="pitch-box bottom" /><i className="pitch-circle" />
+          {formation.slots.map((slot) => {
+            const athlete = byId.get(assign[slot.id] ?? '')
+            const isSel = !!athlete && selected === athlete.id
+            return (
+              <button
+                key={slot.id} type="button" disabled={started} data-slot={slot.id}
+                onPointerDown={athlete ? (e) => startDrag(e, athlete.id) : undefined}
+                className={`slot ${athlete ? 'filled' : 'empty'} ${isSel ? 'selected' : ''} ${selected && !isSel ? 'target' : ''} ${hoverSlot === slot.id ? 'hover' : ''} ${drag && athlete?.id === drag.id ? 'dragging' : ''}`}
+                style={{ left: `${slot.x}%`, top: `${slot.y}%` }}
+                onClick={() => tapSlot(slot.id)}
+                aria-label={athlete ? `${slotLabel(slot.id)}: ${athlete.name}` : `${slotLabel(slot.id)}: vazio`}
+              >
+                <span className="slot-dot" data-handle><Shirt3 number={athlete ? (athlete.number || firstName(athlete.name).slice(0, 1)) : '+'} filled={!!athlete} /></span>
+                <span className="slot-name">{athlete ? firstName(athlete.name) : slot.code}</span>
+                {athlete && <small className="slot-code">{slot.code}</small>}
+              </button>
+            )
+          })}
         </div>
-      ) : (
-        <p className="board-hint">{started ? 'Titulares não mudam com o jogo rolando. Use as substituições.' : 'Arraste o atleta da lista para o lugar dele no campo. Arraste um titular para outro lugar para trocar, ou de volta para a lista para tirar. Se preferir, toque no atleta e depois no lugar.'}</p>
-      )}
 
-      {lastMsg && <p className="board-hint" role="status">{lastMsg}</p>}
-      {missingPosition > 0 && !started && <label className="board-check"><input type="checkbox" checked={savePositions} onChange={(e) => setSavePositions(e.target.checked)} /> Gravar a posição escolhida na ficha de {missingPosition} atleta{missingPosition > 1 ? 's' : ''} sem posição</label>}
-      <ul className="board-tray" data-tray aria-label="Elenco fora do campo">
-        {tray.map((a) => (
-          <li key={a.id}>
-            <button type="button" className={`tray-chip ${selected === a.id ? 'selected' : ''} ${bench.get(a.id) === 'out' ? 'out' : ''} ${drag?.id === a.id ? 'dragging' : ''}`} onPointerDown={(e) => startDrag(e, a.id)} onClick={() => { if (!justDragged.current) setSelected(selected === a.id ? null : a.id) }}>
-              <span className="live-number" data-handle>{a.number || '—'}</span>
-              <span className="tray-name"><strong>{a.name}</strong><small>{a.positions || 'sem posição'} · {bench.get(a.id) === 'out' ? 'fora' : 'banco'}</small></span>
-            </button>
-          </li>
-        ))}
-        {tray.length === 0 && athletes.length > 0 && <li className="live-muted">Todo o elenco está em campo.</li>}
-      </ul>
+        {lastMsg && <p className="board-hint" role="status">{lastMsg}</p>}
+        {missingPosition > 0 && !started && <label className="board-check"><input type="checkbox" checked={savePositions} onChange={(e) => setSavePositions(e.target.checked)} /> Gravar a posição escolhida na ficha de {missingPosition} atleta{missingPosition > 1 ? 's' : ''} sem posição</label>}
 
-      </div>
+        <div className="bench-strip">
+          <div className="bench-strip-head"><strong>BANCO</strong><small>{reserves} reserva{reserves === 1 ? '' : 's'}{tray.length - reserves > 0 ? ` · ${tray.length - reserves} fora` : ''}</small></div>
+          <ul className="board-tray" data-tray aria-label="Elenco fora do campo">
+            {tray.map((a) => (
+              <li key={a.id}>
+                <button type="button" className={`tray-chip ${selected === a.id ? 'selected' : ''} ${bench.get(a.id) === 'out' ? 'out' : ''} ${drag?.id === a.id ? 'dragging' : ''}`} onPointerDown={(e) => startDrag(e, a.id)} onClick={() => { if (!justDragged.current) setSelected(selected === a.id ? null : a.id) }}>
+                  <span className="live-number" data-handle>{a.number || '—'}</span>
+                  <span className="pos-tag">{(a.positions || '—').split(/[\s,/]+/)[0]}</span>
+                  <span className="tray-name"><strong>{firstName(a.name)}</strong><small>{bench.get(a.id) === 'out' ? 'fora' : 'banco'}</small></span>
+                </button>
+              </li>
+            ))}
+            {tray.length === 0 && athletes.length > 0 && <li className="live-muted">Todo o elenco está em campo.</li>}
+          </ul>
+        </div>
       </div>
       {drag && byId.get(drag.id) && <div className="drag-ghost" style={{ left: drag.x, top: drag.y }}><span className="slot-dot">{byId.get(drag.id)?.number || firstName(byId.get(drag.id)?.name ?? '').slice(0, 1)}</span><span className="slot-name">{firstName(byId.get(drag.id)?.name ?? '')}</span></div>}
 

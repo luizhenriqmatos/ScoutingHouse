@@ -856,3 +856,40 @@ button.live-clock{border:0;color:var(--ink);cursor:pointer}
 /* ---------- v3 · tom da página de venda: títulos em Archivo Black, acento laranja ---------- */
 .access-copy h1,.hub-intro h1,.picker-hero h1{font-family:'Archivo Black','Inter',sans-serif;font-weight:900;text-transform:uppercase;letter-spacing:0;line-height:.95}
 .access-copy h1 em{color:var(--blue);font-style:normal}
+
+/* ---------- escalação v3 · camisas, cartão do atleta e banco em faixa ---------- */
+.board-layout{max-width:640px;margin:0 auto;width:100%}
+.pitch{max-width:min(560px,calc((100vh - 300px) * .68));background:
+  repeating-linear-gradient(90deg,rgba(255,255,255,.055) 0 12.5%,transparent 12.5% 25%),
+  repeating-linear-gradient(180deg,#2f7d3a 0 9.09%,#2a7335 9.09% 18.18%);box-shadow:0 18px 40px rgba(0,0,0,.45)}
+.slot-dot{width:46px;height:42px;border:0!important;border-radius:0!important;background:none!important}
+.slot.filled .slot-dot,.slot.selected .slot-dot,.drag-ghost .slot-dot{background:none!important;border:0!important;outline:0!important}
+.shirt3{width:100%;height:100%;display:block;filter:drop-shadow(0 2px 3px rgba(0,0,0,.55))}
+.shirt3 path{fill:rgba(0,0,0,.28);stroke:rgba(255,255,255,.75);stroke-width:1.5;stroke-dasharray:3 2}
+.shirt3 text{fill:#fff;font:800 15px var(--font)}
+.shirt3.on path{fill:var(--blue);stroke:#fff;stroke-dasharray:none}
+.shirt3.on text{fill:var(--on-accent)}
+.slot.selected .shirt3 path{fill:#f6c66b}
+.slot.hover .slot-dot{transform:scale(1.15)}.slot.target .shirt3 path{stroke:var(--green)}
+.slot-name{background:rgba(0,0,0,.62);border-radius:5px;padding:1px 6px;text-shadow:none;font-size:11px}
+.slot.selected .slot-name{background:#f6c66b;color:#181818}
+.slot-code{background:rgba(0,0,0,.45);border-radius:4px;padding:0 4px;margin-top:1px;font-size:9px}
+.player-card{display:flex;align-items:center;gap:14px;flex-wrap:wrap;background:var(--surface);border:1px solid var(--blue-line);border-left:4px solid var(--blue);border-radius:14px;padding:10px 14px}
+.player-card>.shirt3{width:54px;height:50px;flex:none}
+.player-card-info{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.player-card-info strong{font-size:18px;letter-spacing:-.02em}
+.player-card-info small{color:var(--muted);font-size:12px}
+.player-card-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pos-tag{align-self:flex-start;font-size:10px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:var(--blue);color:var(--on-accent);border-radius:4px;padding:1px 6px}
+.bench-strip{background:var(--surface);border:1px solid var(--line-soft);border-radius:14px;padding:10px 12px}
+.bench-strip-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:8px}
+.bench-strip-head strong{font-family:'Archivo Black','Inter',sans-serif;font-size:13px;letter-spacing:.08em}
+.bench-strip-head small{color:var(--muted);font-size:12px}
+.board-tray{display:flex!important;grid-template-columns:none;gap:8px;max-height:none!important;overflow-x:auto;overflow-y:hidden;padding-bottom:6px;scroll-snap-type:x proximity}
+.board-tray>li{flex:none;scroll-snap-align:start}
+.tray-chip{width:auto;flex-direction:column;align-items:center;gap:4px;padding:8px 12px;min-width:84px;min-height:0;border-radius:12px;text-align:center}
+.tray-chip .tray-name{align-items:center}
+.board-layout{display:flex!important;flex-direction:column;gap:12px}
+.board-layout .pitch{margin:0 auto}
+.player-card-info{min-width:110px}
+@media (max-width:520px){.player-card-actions{flex-basis:100%}.player-card-info small{white-space:normal}}
