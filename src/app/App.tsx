@@ -11,7 +11,7 @@ import { upsertEvent } from '../lib/calendar'
 import { canSeeCategory } from '../lib/sync'
 import { previousOf } from '../lib/evaluations'
 import { downloadBlob } from '../lib/download'
-import { formatDayMonth, todayIso } from '../shared/lib/dates'
+import { formatDate, formatDayMonth, todayIso } from '../shared/lib/dates'
 import { uid } from '../shared/lib/ids'
 import { ThemeToggle } from '../shared/ui/ThemeToggle'
 import { STORAGE_KEY, cloneStats, loadData } from './appData'
@@ -61,6 +61,8 @@ export function App() {
   const [operatorReady, setOperatorReady] = useState(false)
   const [operatorAsk, setOperatorAsk] = useState<(() => void) | null>(null)
   useEffect(() => { if (tab !== 'scout' && !liveEvent) setOperatorReady(false) }, [tab, liveEvent])
+  // Scout e desempenho só abrem a partir de um evento do calendário
+  useEffect(() => { if ((tab === 'scout' || tab === 'performance') && !scoutDay) setTab('calendar') }, [tab, scoutDay])
   function withOperator(go: () => void) {
     if (operatorReady) go()
     else setOperatorAsk(() => go)
@@ -202,6 +204,18 @@ export function App() {
     setToast('Data removida do calendário')
   }
 
+  function openPerformance(event: CalendarEvent) {
+    setScoutDay(event)
+    setTab('performance')
+    window.scrollTo({ top: 0 })
+  }
+
+  function backToCalendar() {
+    setScoutDay(null)
+    setTab('calendar')
+    window.scrollTo({ top: 0 })
+  }
+
   function startScout(event: CalendarEvent, nextMode: ScoutMode) {
     withOperator(() => {
       if (nextMode === 'game' && event.type === 'Jogo' && sync.team && sync.session) {
@@ -326,18 +340,31 @@ export function App() {
   if (!category || !current) return <><CategoryPicker data={data} categories={visibleCategories} onSelect={selectCategory} syncPill={syncPill} clubName={sync.team?.name || data.teamName} onBack={() => { setCategory(null); void sync.leaveClub() }} onAddCategory={sync.team?.role === 'admin' ? sync.addCategory : undefined} />{syncPanel}</>
 
   const evaluations = current.evaluations ?? []
+  // Desempenho e scout só existem dentro de um evento do calendário: aqui, só as sessões desse evento
+  const eventSessions = scoutDay ? current.sessions.filter((s) => s.eventId === scoutDay.id || (!s.eventId && s.calendarDate === scoutDay.date)) : []
   const evaluator = operator || sync.profileName || sync.session?.user.email || ''
   const fileAthlete = current.athletes.find((a) => a.id === fileAthleteId)
   const reportAthlete = current.athletes.find((a) => a.id === reportAthleteId)
+  const inEvent = (tab === 'scout' || tab === 'performance') && Boolean(scoutDay)
+  const eventBar = inEvent && scoutDay ? (
+    <div className="event-bar">
+      <button className="back-button" onClick={backToCalendar} type="button"><span className="back-icon"><ArrowLeft size={16} /></span><span className="back-text">Calendário MD</span></button>
+      <div className="event-bar-info">
+        <span className={`md-badge ${scoutDay.mdTag === 'MD' ? 'match' : 'prep'}`}>{scoutDay.mdTag}</span>
+        <div><strong>{scoutDay.title}</strong><small>{formatDate(scoutDay.date)} · {scoutDay.type} · {tab === 'scout' ? 'Scout' : 'Desempenho'}</small></div>
+      </div>
+      {tab === 'scout'
+        ? <button className="secondary-button" onClick={() => openPerformance(scoutDay)} type="button"><TrendingUp size={15} /> Desempenho do evento</button>
+        : <button className="secondary-button" onClick={() => startScout(scoutDay, mode)} type="button"><BarChart3 size={15} /> Iniciar scout</button>}
+    </div>
+  ) : null
   const lastEvalOf = (athleteId: string) => evaluations.filter((e) => e.athleteId === athleteId).sort((a, b) => a.date.localeCompare(b.date)).pop() ?? null
 
   return <main className={`app-shell hub-${tab}`}><header className="app-header"><button className="back-button" onClick={() => setCategory(null)} type="button" aria-label="Voltar para as categorias"><span className="back-icon"><ArrowLeft size={18} /></span><span className="back-text">Categorias</span></button><div className="header-brand"><span className="brand-mark">S</span><span className="wordmark">SCOUTHOUSE</span></div><div className="header-context"><span className="hs-team">{data.teamName || 'Meu time'}</span><label className="sr-only" htmlFor="category-switch">Trocar categoria</label><select id="category-switch" className="chip-select category-switch" value={category} onChange={(event) => { const keep = tab; selectCategory(event.target.value as CategoryId); setTab(keep) }}>{visibleCategories.map((item) => <option key={item} value={item}>{item}</option>)}</select></div><ThemeToggle />{syncPill}</header><section className="hub-intro"><div><div className="eyebrow">HUB DE CATEGORIA · {CATEGORY_INFO[category].tone.toUpperCase()}</div><h1>{category}<span>.</span></h1><p>Elenco, periodização e registro de ações em um único espaço.</p></div><div className="team-field"><label htmlFor="team-name">Nome do time</label><input id="team-name" value={data.teamName} onChange={(event) => setData((previous) => ({ ...previous, teamName: event.target.value }))} placeholder="Nome do time" /></div></section><nav className="tabs" aria-label="Navegação do hub">{([
   ['roster', Users, 'Elenco', 'Elenco', current.athletes.length],
   ['calendar', CalendarDays, 'Calendário MD', 'Agenda', current.events.length],
-  ['scout', BarChart3, 'Central de Scout', 'Scout', current.sessions.length],
-  ['performance', TrendingUp, 'Desempenho', 'Números', null],
   ['evaluations', ClipboardCheck, 'Avaliações', 'Avaliar', evaluations.length],
-] as Array<[TabId, typeof Users, string, string, number | null]>).map(([id, Icon, label, short, count]) => <button key={id} className={tab === id ? 'active' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => { const open = () => { setTab(id); window.scrollTo({ top: 0 }) }; if (id === 'scout' && tab !== 'scout') withOperator(open); else open() }} type="button"><Icon size={17} /><span className="tab-label">{label}</span><span className="tab-short">{short}</span>{count !== null && <b>{count}</b>}</button>)}</nav>{tab === 'roster' && <RosterTab athletes={current.athletes} activeId={activeAthlete?.id ?? ''} onActive={setActiveAthleteId} onAdd={addAthlete} onUpdate={updateAthlete} onRemove={removeAthlete} onOpenFile={setFileAthleteId} />}{tab === 'evaluations' && <EvaluationsTab athletes={current.athletes} evaluations={evaluations} today={todayIso()} readOnly={sync.readOnly} onNew={(athlete) => setEvalTarget({ athlete, existing: null })} onOpenFile={(athlete) => setFileAthleteId(athlete.id)} onReport={(athlete) => setReportAthleteId(athlete.id)} />}{fileAthlete && <AthleteFile athlete={fileAthlete} category={category} sessions={current.sessions} evaluations={evaluations} readOnly={sync.readOnly} onNewEvaluation={() => setEvalTarget({ athlete: fileAthlete, existing: null })} onEditEvaluation={(evaluation) => setEvalTarget({ athlete: fileAthlete, existing: evaluation })} onDeleteEvaluation={deleteEvaluation} onReport={() => setReportAthleteId(fileAthlete.id)} onClose={() => setFileAthleteId('')} />}{evalTarget && <EvaluationForm athlete={evalTarget.athlete} existing={evalTarget.existing} previous={evalTarget.existing ? previousOf(evaluations, evalTarget.existing) : lastEvalOf(evalTarget.athlete.id)} evaluator={evaluator} today={todayIso()} onSave={saveEvaluation} onClose={() => setEvalTarget(null)} />}{reportAthlete && <ParentReport athlete={reportAthlete} roster={current.athletes} teamId={sync.team?.id ?? null} readOnly={sync.readOnly} category={category} clubName={sync.team?.name || data.teamName} coachName={sync.profileName} sessions={current.sessions} evaluations={evaluations} today={todayIso()} onClose={() => setReportAthleteId('')} />}{tab === 'calendar' && <CalendarTab events={current.events} onSaveDay={saveCalendarDay} onRemoveDay={removeCalendarDay} onStartScout={startScout} />}{tab === 'scout' && <ScoutTab mode={mode} setMode={setMode} scoutDay={scoutDay} onClearContext={() => setScoutDay(null)} onOpenCalendar={() => setTab('calendar')} athletes={current.athletes} activeAthlete={activeAthlete} stats={activeStats} onActive={setActiveAthleteId} onIncrement={increment} onReset={resetStats} onFinish={finishSession} />}{tab === 'performance' && <PerformanceTab category={category} athletes={current.athletes} sessions={current.sessions} onEdit={setEditing} onDelete={deleteSession} />}{editing && <SessionEditor session={editing} onSave={(stats) => updateSession(editing.id, stats)} onClose={() => setEditing(null)} />}{report && <SessionReportModal session={report} onClose={() => setReport(null)} onCopy={copyReport} onDownload={downloadReport} />}{liveEvent && category && sync.team && sync.session && <LiveMatch onPositions={setAthletePositions} teamId={sync.team.id} clubName={sync.team.name || data.teamName} category={category} event={liveEvent} athletes={current.athletes} user={{ id: sync.session.user.id, name: operator || sync.profileName || sync.session.user.email || 'Observador' }} readOnly={sync.readOnly} onClose={() => setLiveEvent(null)} onSessions={saveMatchSessions} />}{operatorAsk && <OperatorPrompt initial={operator || sync.profileName} onConfirm={confirmOperator} onCancel={() => setOperatorAsk(null)} />}{syncPanel}{toast && <div className="toast"><Check size={16} /> {toast}</div>}</main>
+] as Array<[TabId, typeof Users, string, string, number | null]>).map(([id, Icon, label, short, count]) => <button key={id} className={(id === 'calendar' ? inEvent || tab === id : tab === id) ? 'active' : ''} aria-current={tab === id ? 'page' : undefined} onClick={() => { setScoutDay(null); setTab(id); window.scrollTo({ top: 0 }) }} type="button"><Icon size={17} /><span className="tab-label">{label}</span><span className="tab-short">{short}</span>{count !== null && <b>{count}</b>}</button>)}</nav>{eventBar}{tab === 'roster' && <RosterTab athletes={current.athletes} activeId={activeAthlete?.id ?? ''} onActive={setActiveAthleteId} onAdd={addAthlete} onUpdate={updateAthlete} onRemove={removeAthlete} onOpenFile={setFileAthleteId} />}{tab === 'evaluations' && <EvaluationsTab athletes={current.athletes} evaluations={evaluations} today={todayIso()} readOnly={sync.readOnly} onNew={(athlete) => setEvalTarget({ athlete, existing: null })} onOpenFile={(athlete) => setFileAthleteId(athlete.id)} onReport={(athlete) => setReportAthleteId(athlete.id)} />}{fileAthlete && <AthleteFile athlete={fileAthlete} category={category} sessions={current.sessions} evaluations={evaluations} readOnly={sync.readOnly} onNewEvaluation={() => setEvalTarget({ athlete: fileAthlete, existing: null })} onEditEvaluation={(evaluation) => setEvalTarget({ athlete: fileAthlete, existing: evaluation })} onDeleteEvaluation={deleteEvaluation} onReport={() => setReportAthleteId(fileAthlete.id)} onClose={() => setFileAthleteId('')} />}{evalTarget && <EvaluationForm athlete={evalTarget.athlete} existing={evalTarget.existing} previous={evalTarget.existing ? previousOf(evaluations, evalTarget.existing) : lastEvalOf(evalTarget.athlete.id)} evaluator={evaluator} today={todayIso()} onSave={saveEvaluation} onClose={() => setEvalTarget(null)} />}{reportAthlete && <ParentReport athlete={reportAthlete} roster={current.athletes} teamId={sync.team?.id ?? null} readOnly={sync.readOnly} category={category} clubName={sync.team?.name || data.teamName} coachName={sync.profileName} sessions={current.sessions} evaluations={evaluations} today={todayIso()} onClose={() => setReportAthleteId('')} />}{tab === 'calendar' && <CalendarTab events={current.events} onSaveDay={saveCalendarDay} onRemoveDay={removeCalendarDay} onStartScout={startScout} onOpenPerformance={openPerformance} />}{tab === 'scout' && <ScoutTab mode={mode} setMode={setMode} scoutDay={scoutDay} onClearContext={() => setScoutDay(null)} onOpenCalendar={() => setTab('calendar')} athletes={current.athletes} activeAthlete={activeAthlete} stats={activeStats} onActive={setActiveAthleteId} onIncrement={increment} onReset={resetStats} onFinish={finishSession} />}{tab === 'performance' && <PerformanceTab category={category} athletes={current.athletes} sessions={eventSessions} onEdit={setEditing} onDelete={deleteSession} />}{editing && <SessionEditor session={editing} onSave={(stats) => updateSession(editing.id, stats)} onClose={() => setEditing(null)} />}{report && <SessionReportModal session={report} onClose={() => setReport(null)} onCopy={copyReport} onDownload={downloadReport} />}{liveEvent && category && sync.team && sync.session && <LiveMatch onPositions={setAthletePositions} teamId={sync.team.id} clubName={sync.team.name || data.teamName} category={category} event={liveEvent} athletes={current.athletes} user={{ id: sync.session.user.id, name: operator || sync.profileName || sync.session.user.email || 'Observador' }} readOnly={sync.readOnly} onClose={() => setLiveEvent(null)} onSessions={saveMatchSessions} />}{operatorAsk && <OperatorPrompt initial={operator || sync.profileName} onConfirm={confirmOperator} onCancel={() => setOperatorAsk(null)} />}{syncPanel}{toast && <div className="toast"><Check size={16} /> {toast}</div>}</main>
 }
 
 export default App

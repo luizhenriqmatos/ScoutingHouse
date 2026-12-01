@@ -470,7 +470,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
     }
     onSessions(buildSessions(all))
     setView('summary')
-    setToast('Jogo finalizado. Scout de cada atleta salvo em Desempenho.')
+    setToast('Jogo finalizado. Scout de cada atleta salvo no desempenho do evento.')
   }
 
   function buildSessions(all: MatchEvent[]): SessionRecord[] {
@@ -731,7 +731,7 @@ function MatchSummary({ match, players, events, clubName, finished, onBack }: { 
   return (
     <section className="summary">
       <div className="lineup-head"><div><strong>{finished ? 'Resumo do jogo' : 'Resumo parcial'}</strong><small>{clubName || 'Nós'} {total.goalsFor} × {total.goalsAgainst} {match.opponent}</small></div><button className="secondary-button compact" onClick={onBack} type="button">{finished ? 'Fechar' : 'Voltar ao jogo'}</button></div>
-      {finished && <p className="live-note ok"><Check size={14} /> O scout de cada atleta foi salvo e aparece em Desempenho, no histórico e no relatório do atleta.</p>}
+      {finished && <p className="live-note ok"><Check size={14} /> O scout de cada atleta foi salvo e aparece no desempenho do evento, no histórico e no relatório do atleta.</p>}
       {warnings.length > 0 && <div className="live-note warn"><AlertTriangle size={14} /><div><strong>Conferir o registro (não bloqueia):</strong>{warnings.map((w) => <span key={w}>{w}</span>)}<small>Os números foram salvos como registrados; o sistema não completa o que faltou. Se faltou marcar a finalização, corrija a sessão do atleta em Números. Enquanto isso, o aproveitamento dele neste jogo fica sem valor.</small></div></div>}
       <h4>Coletivo</h4>
       <div className="table-wrap"><table className="perf-table summary-table"><thead><tr><th>Ação</th><th>1ºT</th><th>2ºT</th><th>Total</th></tr></thead><tbody>
