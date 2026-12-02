@@ -113,7 +113,7 @@ export function AthleteFile({ athlete, category, sessions, evaluations, readOnly
         </div>
 
         <div className="perf-card">
-          <div className="perf-card-head"><strong>Linha do tempo</strong><small>{timeline.length} registros</small></div>
+          <div className="perf-card-head"><strong>Linha do tempo</strong><small>{timeline.length} {timeline.length === 1 ? 'registro' : 'registros'}</small></div>
           {timeline.length === 0 ? <p className="perf-note">Nada registrado ainda para este atleta.</p> : (
             <ol className="timeline">
               {timeline.map((item, index) => (
