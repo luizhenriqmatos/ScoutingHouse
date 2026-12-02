@@ -233,3 +233,10 @@ Migration `20261117120000_v2_partida.sql` (aplicada em produção com o nome `v2
 - NÃO renomeadas de propósito (semana de jogo): fila de eventos do jogo (actionlog_match_queue_v1) e fila de recusados (actionlog_match_rejected_v1). Têm evento pendente dentro; renomear só depois do jogo, com esvaziamento da fila ou merge das duas. Chaves velhas LEGACY (actionlog_state/data/roster) seguem só leitura.
 - Parar de ler as chaves velhas: só depois de pelo menos um ciclo de versão (APP_BUILD) e aval do Luiz.
 - Fora do escopo, como combinado: domínios (action-log-eight.vercel.app, actionlog-ezegs2as.manus.space em app.config.ts), tabelas, variáveis de ambiente, nome do repositório. package.json name "actionlog" e comentários no código não alterados.
+
+## v2.5 · Correções da crítica de UX (02/12/2026)
+
+- Janelas (histórico do atleta, avaliar etc.) ficam acima da barra de abas (`z-index` 40 contra 12).
+- "Ver desempenho deste evento" abre a tela já recortada no evento ("Neste evento · dd/mm", "Todos os atletas do evento").
+- Etiqueta MD agora é calculada (`src/lib/calendar.ts`): Jogo = `MD`; Treino = `MD-n` até o próximo jogo (1 a 7 dias); sem jogo próximo = sem etiqueta. Salvar ou apagar um evento recalcula os treinos ao redor. Eventos antigos se corrigem na próxima vez que o calendário da categoria for editado.
+- Data de nascimento obrigatória no cadastro do atleta; a idade vem dela. Alerta "acima da idade da categoria" pelo ano de nascimento (Sub-15 em 2026 = nascidos em 2011 ou depois). Só alerta, não bloqueia.

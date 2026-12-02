@@ -897,3 +897,12 @@ button.live-clock{border:0;color:var(--ink);cursor:pointer}
 .board-layout .pitch{margin:0 auto}
 .player-card-info{min-width:110px}
 @media (max-width:520px){.player-card-actions{flex-basis:100%}.player-card-info small{white-space:normal}}
+
+/* etiqueta MD calculada no painel do dia */
+.md-auto{display:flex;align-items:flex-start;gap:10px;background:var(--surface-2);border:1px solid var(--line-soft);border-radius:12px;padding:10px 12px}
+.md-auto .md-badge{flex:none}
+.md-auto small{color:var(--muted);font-size:12px;line-height:1.4}
+
+/* idade fora da categoria */
+.over-age{margin-left:8px;white-space:nowrap}
+.field-warn{text-transform:none;letter-spacing:0;font-weight:500;display:block;margin-top:4px;color:var(--amber);font-size:12px;line-height:1.35}
