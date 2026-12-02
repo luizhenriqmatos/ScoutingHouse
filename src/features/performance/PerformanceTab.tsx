@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { BarChart3, FileDown, Pencil, Swords, Target, Trash2, Users } from 'lucide-react'
-import type { Athlete, CategoryId, ScoutMode, SessionRecord } from '../../types'
+import type { Athlete, CalendarEvent, CategoryId, ScoutMode, SessionRecord } from '../../types'
 import { GAME_LABELS, legLabels } from '../../types'
 import {
   type DateRange, type PeriodPreset, type Rate, type RateKey, MIN_SAMPLE, RATE_INFO, evolution, filterSessions, finishingRates,
@@ -13,24 +13,34 @@ type Props = {
   category: CategoryId
   athletes: Athlete[]
   sessions: SessionRecord[]
+  /** Compromisso de onde o treinador veio. Com ele, a tela abre já recortada nesse evento. */
+  event?: Pick<CalendarEvent, 'title' | 'date' | 'type' | 'mdTag'> | null
   onEdit: (session: SessionRecord) => void
   onDelete: (session: SessionRecord) => void
 }
 
 const PERIODS: Array<[PeriodPreset, string]> = [['30', 'Últimos 30 dias'], ['7', 'Últimos 7 dias'], ['90', 'Últimos 90 dias'], ['year', 'Ano atual'], ['all', 'Todo o histórico'], ['custom', 'Personalizado']]
 
-export function PerformanceTab({ category, athletes, sessions, onEdit, onDelete }: Props) {
+const formatDay = (iso: string) => iso.split('-').reverse().slice(0, 2).join('/')
+
+export function PerformanceTab({ category, athletes, sessions, event, onEdit, onDelete }: Props) {
   const today = toIso(new Date())
-  const [mode, setMode] = useState<ScoutMode>('game')
+  // Vindo de um evento: abre no tipo de scout que o evento tem (jogo, ou finalização se só houver treino)
+  const [mode, setMode] = useState<ScoutMode>(() => {
+    if (!event) return 'game'
+    const games = sessions.filter((item) => item.mode === 'game').length
+    const finishes = sessions.length - games
+    return games === 0 && finishes > 0 ? 'finishing' : 'game'
+  })
   const [athleteId, setAthleteId] = useState('')
-  const [preset, setPreset] = useState<PeriodPreset>('all')
+  const [preset, setPreset] = useState<PeriodPreset>(event ? 'event' : 'all')
   const [custom, setCustom] = useState<DateRange>({ from: `${today.slice(0, 4)}-01-01`, to: today })
   const [chartKey, setChartKey] = useState<RateKey>('conversion')
   const [rankKey, setRankKey] = useState<string>('goals')
   const [compare, setCompare] = useState<string[]>([])
 
   const range = periodRange(preset, today, custom)
-  const prev = previousRange(range)
+  const prev = preset === 'event' ? null : previousRange(range)
   const athlete = athletes.find((item) => item.id === athleteId)
   const ambi = athlete?.dominantFoot === 'Ambidestro'
   const inPeriod = useMemo(() => filterSessions(sessions, { mode, athleteId: athleteId || undefined, range }), [sessions, mode, athleteId, range.from, range.to])
@@ -44,7 +54,8 @@ export function PerformanceTab({ category, athletes, sessions, onEdit, onDelete 
   const g = sumGame(inPeriod)
   const f = sumFinishing(inPeriod)
 
-  const periodLabel = preset === 'all' ? 'todo o histórico' : preset === 'custom' ? `${range.from.split('-').reverse().join('/')} a ${range.to.split('-').reverse().join('/')}` : PERIODS.find((p) => p[0] === preset)![1].toLowerCase()
+  const eventLabel = event ? `${event.mdTag ? `${event.mdTag} · ` : ''}${event.title} · ${formatDay(event.date)}` : ''
+  const periodLabel = preset === 'event' ? eventLabel : preset === 'all' ? 'todo o histórico' : preset === 'custom' ? `${range.from.split('-').reverse().join('/')} a ${range.to.split('-').reverse().join('/')}` : PERIODS.find((p) => p[0] === preset)![1].toLowerCase()
 
   function changeMode(next: ScoutMode) {
     setMode(next)
@@ -89,7 +100,7 @@ export function PerformanceTab({ category, athletes, sessions, onEdit, onDelete 
       const r = finishingRates(fin)
       return { ...base, sessoes: fin.sessions, finalizacoes: fin.shots, finalizacoes_no_gol: fin.onTarget, gols: fin.goals, finalizacoes_dominante: fin.dominant.shots, gols_dominante: fin.dominant.goals, finalizacoes_nao_dominante: fin.nonDominant.shots, gols_nao_dominante: fin.nonDominant.goals, aproveitamento_pct: r[0].value, conversao_pct: r[1].value, eficiencia_dominante_pct: r[2].value, eficiencia_nao_dominante_pct: r[3].value }
     })
-    const meta = { schema_version: 2, categoria: category, tipo: mode === 'game' ? 'partidas' : 'treino_finalizacao', periodo: preset === 'all' ? 'todo' : range, gerado_em: new Date().toISOString() }
+    const meta = { schema_version: 2, categoria: category, tipo: mode === 'game' ? 'partidas' : 'treino_finalizacao', periodo: preset === 'all' ? 'todo' : preset === 'event' ? `evento: ${eventLabel}` : range, gerado_em: new Date().toISOString() }
     const name = `scouthouse-${category.toLowerCase()}-${mode === 'game' ? 'partidas' : 'finalizacao'}-${today}.${format}`
     if (format === 'json') { downloadBlob(name, new Blob([JSON.stringify({ ...meta, atletas: rows }, null, 2)], { type: 'application/json' })); return }
     const cols = rows.length ? Object.keys(rows[0]) : []
@@ -130,12 +141,13 @@ export function PerformanceTab({ category, athletes, sessions, onEdit, onDelete 
         <div className="perf-filters">
           <label className="athlete-select"><span>Atleta</span>
             <select value={athleteId} onChange={(event) => setAthleteId(event.target.value)}>
-              <option value="">Categoria inteira</option>
+              <option value="">{event ? 'Todos os atletas do evento' : 'Categoria inteira'}</option>
               {athletes.map((a) => <option key={a.id} value={a.id}>{a.number ? `#${a.number} · ` : ''}{a.name}</option>)}
             </select>
           </label>
           <label className="athlete-select"><span>Período</span>
             <select value={preset} onChange={(event) => setPreset(event.target.value as PeriodPreset)}>
+              {event && <option value="event">Neste evento · {formatDay(event.date)}</option>}
               {PERIODS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
           </label>

@@ -94,3 +94,10 @@ test('evolução agrupa por data e média móvel soma contagens', () => {
   assert.equal(points[1].value, 0)
   assert.equal(points[1].moving, 10)
 })
+
+test("período 'event' não filtra por data: as sessões já vêm recortadas pelo compromisso", () => {
+  const range = periodRange('event', '2026-12-02', { from: '2026-12-01', to: '2026-12-01' })
+  const sessions = [game('2026-11-20', { goals: 1 }), game('2026-12-01', { goals: 2 })]
+  assert.equal(filterSessions(sessions, { mode: 'game', range }).length, 2)
+  assert.equal(previousRange(range), null)
+})

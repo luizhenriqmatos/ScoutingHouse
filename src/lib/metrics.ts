@@ -196,7 +196,7 @@ export function validateFinishing(f: Record<FinishingMetric, number>, foot: Foot
 
 /* ---------- período e filtros ---------- */
 
-export type PeriodPreset = '7' | '30' | '90' | 'year' | 'all' | 'custom'
+export type PeriodPreset = '7' | '30' | '90' | 'year' | 'all' | 'custom' | 'event'
 export type DateRange = { from: string; to: string }
 
 export function addDaysIso(iso: string, amount: number) {
@@ -219,7 +219,9 @@ export function periodRange(preset: PeriodPreset, today: string, custom: DateRan
     case '30': return { from: addDaysIso(today, -29), to: today }
     case '90': return { from: addDaysIso(today, -89), to: today }
     case 'year': return { from: `${today.slice(0, 4)}-01-01`, to: `${today.slice(0, 4)}-12-31` }
-    case 'all': return { from: '0000-01-01', to: '9999-12-31' }
+    // 'event': as sessões já chegam recortadas pelo compromisso; não filtra de novo por data (a data do evento pode ter mudado)
+    case 'all':
+    case 'event': return { from: '0000-01-01', to: '9999-12-31' }
     default: return custom.from <= custom.to ? custom : { from: custom.to, to: custom.from }
   }
 }
