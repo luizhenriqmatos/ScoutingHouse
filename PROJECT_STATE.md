@@ -240,3 +240,10 @@ Migration `20261117120000_v2_partida.sql` (aplicada em produção com o nome `v2
 - "Ver desempenho deste evento" abre a tela já recortada no evento ("Neste evento · dd/mm", "Todos os atletas do evento").
 - Etiqueta MD agora é calculada (`src/lib/calendar.ts`): Jogo = `MD`; Treino = `MD-n` até o próximo jogo (1 a 7 dias); sem jogo próximo = sem etiqueta. Salvar ou apagar um evento recalcula os treinos ao redor. Eventos antigos se corrigem na próxima vez que o calendário da categoria for editado.
 - Data de nascimento obrigatória no cadastro do atleta; a idade vem dela. Alerta "acima da idade da categoria" pelo ano de nascimento (Sub-15 em 2026 = nascidos em 2011 ou depois). Só alerta, não bloqueia.
+
+## ScoutHouse Load · 26/12/2026
+- Módulo de carga PSE por atleta/compromisso, formulário individual por token, relatórios e auditoria. Migração aditiva 20261226010000. Ver docs/scouthouse-load.md.
+- Homologação Supabase real pendente; nenhuma alteração em produção.
+
+## ScoutHouse 2.3.1 · página de vendas
+- Landing page atualizada com ScoutHouse Load e fluxo da comissão. Configuração Supabase explícita, sem URL/chave de produção como fallback.

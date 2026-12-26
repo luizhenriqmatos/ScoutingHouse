@@ -32,3 +32,11 @@ test('sessão guardada: só a chave do Supabase conta', () => {
   assert.equal(hasStoredSession(store([])), false)
   assert.equal(hasStoredSession(null), false)
 })
+
+
+test('âncoras da landing page continuam na página pública, inclusive após hashchange', () => {
+  assert.equal(chooseRootView({pathname:'/',search:'',hash:'#carga',hasSession:false}),'site')
+  assert.equal(chooseRootView({pathname:'/',search:'',hash:'#recursos',hasSession:true}),'site')
+  assert.equal(chooseRootView({pathname:'/',search:'',hash:'#access_token=xyz',hasSession:false}),'app')
+  assert.equal(chooseRootView({pathname:'/app',search:'',hash:'#carga',hasSession:false}),'app')
+})

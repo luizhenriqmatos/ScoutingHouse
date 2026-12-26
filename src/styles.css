@@ -160,7 +160,7 @@ button{touch-action:manipulation}
   .team-field input{flex:1;min-width:0;padding:10px 12px;margin:0}
 
   /* ---------- navegação fixa embaixo ---------- */
-  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:15;margin:0!important;display:grid;grid-template-columns:repeat(5,1fr);gap:0;overflow:visible;
+  .tabs{position:fixed;left:0;right:0;bottom:0;z-index:15;margin:0!important;display:grid;grid-template-columns:repeat(4,1fr);gap:0;overflow:visible;
     background:rgba(10,10,10,.94);backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px);
     border-top:1px solid var(--line);border-bottom:0;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
   .tabs button{flex-direction:column;gap:3px;padding:7px 2px;font-size:10.5px;font-weight:600;border:0;border-radius:12px;color:var(--muted);min-height:54px;justify-content:center}
@@ -462,7 +462,7 @@ input:focus,select:focus,textarea:focus{border-color:var(--blue-line)!important;
   .picker-shell .back-button{font-size:14px}
 }
 @media (max-width:760px){
-  .tabs{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:4px!important;max-width:none!important}
+  .tabs{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px!important;max-width:none!important}
   .calendar-nav{display:grid!important;grid-template-columns:44px minmax(0,1fr) 44px;gap:8px}
   .calendar-nav .calendar-pickers{grid-column:1/-1;grid-row:1;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:8px}
   .calendar-nav .calendar-week-label{grid-column:1/-1}

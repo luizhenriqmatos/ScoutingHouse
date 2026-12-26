@@ -10,7 +10,11 @@ type Where = { pathname: string; search: string; hash: string; hasSession: boole
  */
 export function chooseRootView({ pathname, search, hash, hasSession }: Where): RootView {
   if (pathname === '/app' || pathname.startsWith('/app/')) return 'app'
-  if (search.length > 1 || hash.length > 1) return 'app'
+  if (search.length > 1) return 'app'
+  // Âncoras da landing page não são retornos de autenticação. Suporta navegação e links diretos.
+  const siteAnchors = new Set(['#inicio','#sobre','#recursos','#carga','#como-funciona','#celular','#comecar'])
+  if (siteAnchors.has(hash)) return 'site'
+  if (hash.length > 1) return 'app'
   if (hasSession) return 'app'
   return 'site'
 }
