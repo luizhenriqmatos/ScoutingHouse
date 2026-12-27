@@ -105,7 +105,9 @@ relevantes. Se falhar, investigar causa e corrigir em branch, sem promover produ
 - Diferença de rótulo e contagem encontrada no resumo: ações de lançamento
   são exclusivas, porém relatório oficial deve incluir gols nas finalizações
   no alvo. Corrigida projeção do resumo e do relatório copiado, sem alterar
-  o registro dos eventos nem as sessões já existentes.
+  o registro dos eventos nem as sessões já existentes. Ao reabrir uma partida
+  encerrada, o relatório aguarda a leitura completa dos eventos (regressão
+  de navegador com resposta atrasada), evitando exibir ou copiar um 0 × 0 falso.
 - Ainda faltam homologação em aparelhos físicos, interrupção real de rede,
   teste de duração/substituições em campo e revisão formal do histórico
   de migrações antes da produção. Não equivale a autorização de lançamento.

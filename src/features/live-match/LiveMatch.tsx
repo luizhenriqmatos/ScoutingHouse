@@ -40,6 +40,7 @@ const POLL_MS = 5000
 
 export function LiveMatch({ teamId, clubName, category, event, athletes, user, readOnly, onClose, onSessions, onPositions }: Props) {
   const [match, setMatch] = useState<MatchRow | null>(null)
+  const [loadedMatchId,setLoadedMatchId]=useState<string|null>(null)
   const [players, setPlayers] = useState<MatchPlayer[]>([])
   const [serverEvents, setServerEvents] = useState<MatchEvent[]>([])
   const [localEvents, setLocalEvents] = useState<MatchEvent[]>([])
@@ -113,6 +114,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
       if (me) setMySessionId(me.sessionId)
       if (bundle.match.status === 'finished' && !busy) setView('summary')
       setServerEvents(bundle.events)
+      if (!busy) setLoadedMatchId(bundle.match.id)
       const serverIds = new Set(bundle.events.map((e) => e.id))
       // recusado pelo servidor não conta como registrado: sai da tela e aparece no aviso de recusados
       const refused = new Set(rejectedItems(current.id).map((r) => r.eventId))
@@ -474,7 +476,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
       const confirmed=await closeMatchAtomically(fresh,sessions,endId,closeSeconds)
       onSessions(confirmed)
       setMatch({...fresh.match,status:'finished',phase:'done',clockRunning:false,clockStartedAt:null,clockBaseSeconds:closeSeconds,atomicCloseVersion:1})
-      setPlayers(fresh.players);setServerEvents(all);setLocalEvents([]);setLocalUndos(new Map())
+      setPlayers(fresh.players);setServerEvents(all);setLoadedMatchId(fresh.match.id);setLocalEvents([]);setLocalUndos(new Map())
       setView('summary');setToast('Jogo e sessões confirmados pelo servidor.')
       await refresh()
     } catch (err) {
@@ -509,6 +511,11 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   }
   if (!match) {
     return <div className="live-shell"><div className="live-loading">Abrindo o jogo…</div></div>
+  }
+  // A row saying finished does not prove its paginated events have loaded yet.
+  // Never render or copy a false 0×0 report while the first bundle is pending.
+  if (match.status==='finished' && loadedMatchId!==match.id) {
+    return <div className="live-shell"><div className="live-loading" role="status">{online?'Carregando registros oficiais…':'Não foi possível carregar os registros oficiais. Confira a conexão.'}</div><button className="secondary-button" type="button" onClick={()=>void refresh()}>Tentar novamente</button><button className="secondary-button" type="button" onClick={onClose}>Voltar</button></div>
   }
 
   const scoreFor = team.goalsFor
