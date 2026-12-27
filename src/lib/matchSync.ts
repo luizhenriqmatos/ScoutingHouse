@@ -5,7 +5,8 @@
  * Leitura: a tela busca jogo + relação + eventos a cada 5 s.
  */
 import { supabase } from './supabase'
-import type { CalendarEvent, CategoryId, Foot } from '../types'
+import { rowSession, sessionRow } from './sync'
+import type { CalendarEvent, CategoryId, Foot, SessionRecord } from '../types'
 import type { ClockState, EventKind, LineupPlayer, MatchEvent, Period, Phase, Sector, SectorOwner } from './match'
 import type { OffsetSample } from './clock'
 import { createQueue, type QueueItem, type RejectedItem, type SendFailure } from './matchQueue'
@@ -23,6 +24,7 @@ export type MatchRow = ClockState & {
   commanderUserId: string | null
   commanderName: string
   sessionsGeneratedAt: string | null
+  atomicCloseVersion?: number | null
   updatedAt: string
 }
 
@@ -39,7 +41,7 @@ const toMatch = (r: Record<string, unknown>): MatchRow => ({
   period: ([1, 2, 3, 4].includes(Number(r.period)) ? Number(r.period) : 1) as Period, clockRunning: Boolean(r.clock_running), clockStartedAt: (r.clock_started_at as string | null) ?? null,
   clockBaseSeconds: Number(r.clock_base_seconds ?? 0), opponentGoals: Number(r.opponent_goals ?? 0),
   commanderUserId: (r.commander_user_id as string | null) ?? null, commanderName: String(r.commander_name ?? ''),
-  sessionsGeneratedAt: (r.sessions_generated_at as string | null) ?? null, updatedAt: String(r.updated_at),
+  sessionsGeneratedAt: (r.sessions_generated_at as string | null) ?? null, atomicCloseVersion: r.atomic_close_version == null ? null : Number(r.atomic_close_version), updatedAt: String(r.updated_at),
 })
 
 const toPlayer = (r: Record<string, unknown>): MatchPlayer => ({
@@ -51,7 +53,7 @@ const toPlayer = (r: Record<string, unknown>): MatchPlayer => ({
 const toEvent = (r: Record<string, unknown>): MatchEvent => ({
   id: String(r.id), kind: r.kind as EventKind, athleteId: (r.athlete_id as string | null) ?? null, period: ([1, 2, 3, 4].includes(Number(r.period)) ? Number(r.period) : 1) as Period,
   clockSeconds: Number(r.clock_seconds ?? 0), createdBy: String(r.created_by), createdByName: String(r.created_by_name ?? ''),
-  createdAt: String(r.created_at), deletedAt: (r.deleted_at as string | null) ?? null,
+  createdAt: String(r.created_at), deletedAt: (r.deleted_at as string | null) ?? null, status: (r.status as MatchEvent['status']) ?? undefined,
 })
 
 const patchRow = (patch: MatchPatch) => {
@@ -120,6 +122,21 @@ export async function fetchMatchBundle(matchId: string) {
   // donos de setor: se a tabela ainda não existir (banco antigo), segue sem eles
   const owners = o.error ? [] : (o.data ?? []).map((r) => ({ sessionId: String(r.id), userId: String(r.user_id), userName: String(r.user_name ?? ''), scope: r.escopo as Sector | 'ALL' }))
   return { match: toMatch(m.data), players: p.map(toPlayer), events: e.map(toEvent), owners }
+}
+
+/** A single transactional snapshot; unlike the polling bundle, this is authoritative for closing. */
+export async function fetchCloseSnapshot(matchId: string) {
+  if (!supabase) throw new Error('Sem conexão com o servidor.')
+  const {data, error} = await supabase.rpc('scout_close_snapshot', {p_match: matchId})
+  if (error || !data?.match) throw new Error(error?.code === 'PGRST202' ? 'Fechamento seguro ainda não habilitado no banco de homologação. Nenhum jogo foi encerrado.' : error?.message ?? 'Snapshot indisponível.')
+  return {raw: data, match: toMatch(data.match), players: (data.players as Record<string,unknown>[]).map(toPlayer), events: (data.events as Record<string,unknown>[]).map(toEvent)}
+}
+
+export async function closeMatchAtomically(snapshot: Awaited<ReturnType<typeof fetchCloseSnapshot>>, sessions: SessionRecord[], endId: string|null, seconds: number) {
+  if (!supabase) throw new Error('Sem conexão com o servidor.')
+  const {data,error} = await supabase.rpc('scout_close_match', {p_match: snapshot.match.id, p_snapshot: snapshot.raw, p_sessions: sessions.map(s=>sessionRow(snapshot.match.teamId,s)), p_end_id: endId, p_seconds: seconds})
+  if (error || !Array.isArray(data?.sessions)) throw new Error(error?.code === 'PGRST202' ? 'Fechamento seguro ainda não habilitado. Nenhum jogo foi encerrado.' : error?.message ?? 'Resposta de encerramento não confirmada; atualize antes de tentar novamente.')
+  return (data.sessions as Record<string,unknown>[]).map(rowSession)
 }
 
 /* ---------- fila ---------- */

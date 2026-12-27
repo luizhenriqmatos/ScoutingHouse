@@ -11,7 +11,7 @@ import {
   type EventKind, type MatchEvent, type Period, type PlayerAction, type Sector, type TeamAction,
 } from '../../lib/match'
 import {
-  QueueFullError, SectorTakenError, claimSector, discardRejected, sectorOwnerFor, fetchMatchBundle, flushQueue, measureOffset, openMatch, pendingCount, pendingMatchOps, probeQueue, queueFull, queuedEvents, queuedUndos,
+  QueueFullError, SectorTakenError, closeMatchAtomically, fetchCloseSnapshot, newEventId, claimSector, discardRejected, sectorOwnerFor, fetchMatchBundle, flushQueue, measureOffset, openMatch, pendingCount, pendingMatchOps, probeQueue, queueFull, queuedEvents, queuedUndos,
   fetchLastLineup, recordEvent, rejectedItems, removeFromLineup, retryRejected, saveLineup, undoEvent, updateMatch, type MatchPatch, type MatchPlayer, type MatchRow, type RejectedView, type SectorOwner,
 } from '../../lib/matchSync'
 import { slotPosition } from '../../lib/formation'
@@ -61,6 +61,9 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   /** Últimas medições do desvio do relógio, para diagnóstico. */
   const offsetLog = useRef<OffsetSample[]>([])
   const pendingSince = useRef<number | null>(null)
+  const closingRef = useRef(false)
+  const [closing,setClosing] = useState(false)
+  const [closeError,setCloseError] = useState('')
   const [view, setView] = useState<'live' | 'lineup' | 'summary'>('live')
   const [scoutMode,setScoutMode]=useState<'quick'|'full'>(()=>window.matchMedia('(max-width: 760px)').matches?'quick':'full')
   const [clockToolsOpen,setClockToolsOpen]=useState(false)
@@ -108,6 +111,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
       setOwners(bundle.owners)
       const me = bundle.owners.find((o) => o.userId === userIdRef.current)
       if (me) setMySessionId(me.sessionId)
+      if (bundle.match.status === 'finished' && !busy) setView('summary')
       setServerEvents(bundle.events)
       const serverIds = new Set(bundle.events.map((e) => e.id))
       // recusado pelo servidor não conta como registrado: sai da tela e aparece no aviso de recusados
@@ -254,7 +258,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   if (pending > 0 && pendingSince.current === null) pendingSince.current = now
   if (pending === 0) pendingSince.current = null
   const showPending = !online || (pending > 0 && pendingSince.current !== null && now - pendingSince.current > 4000)
-  const canRecord = Boolean(match) && !readOnly && match?.status !== 'finished' && !storageFull
+  const canRecord = Boolean(match) && !readOnly && match?.status !== 'finished' && !storageFull && !closing
   const history = useMemo(() => activeEvents(events).filter((e) => e.kind !== 'period_start').sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [events])
   const wholeSecond = Math.floor(seconds)
   const liveMinutes = useMemo(() => {
@@ -269,7 +273,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   const lastMine = (athleteId: string, kind: PlayerAction) => {
     for (let i = events.length - 1; i >= 0; i -= 1) {
       const e = events[i]
-      if (!e.deletedAt && e.athleteId === athleteId && e.kind === kind && e.createdBy === user.id) return e
+      if (!e.deletedAt && (!e.status || e.status==='confirmado') && e.athleteId === athleteId && e.kind === kind && e.createdBy === user.id) return e
     }
     return null
   }
@@ -284,7 +288,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   }
 
   function record(kind: EventKind, athleteId: string | null, at = stamp()) {
-    if (!match) return null
+    if (!match || closingRef.current || match.status==='finished') return null
     let created: MatchEvent | null = null
     // armazenamento cheio: o registro não entra (nem na tela) e os botões ficam bloqueados até a fila esvaziar
     if (!safely(() => { created = recordEvent({ matchId: match.id, teamId, userId: user.id, userName: user.name, kind, athleteId, period: at.period, clockSeconds: at.clockSeconds, createdAt: serverIso(), sessionId: mySessionId }) }) || !created) return null
@@ -338,7 +342,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   }
 
   function patchMatch(patch: MatchPatch): boolean {
-    if (!match) return false
+    if (!match || closingRef.current || match.status==='finished') return false
     const at = serverIso()
     if (!safely(() => updateMatch(match.id, patch, at))) return false
     setMatch({ ...match, ...patch, updatedAt: at })
@@ -425,7 +429,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
 
   /* ---------- relação ---------- */
   function saveRelation(choices: Map<string, LineupPick>, savePositions: boolean) {
-    if (!match) return
+    if (!match || closingRef.current || match.status==='finished') return
     const started = match.phase !== 'pre'
     const kept: MatchPlayer[] = []
     for (const athlete of athletes) {
@@ -453,44 +457,48 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
 
   /* ---------- finalizar ---------- */
   async function finishMatch() {
-    if (!match || !isCommander || readOnly || match.status==='finished') return
+    if (!match || !isCommander || readOnly || match.status==='finished' || closingRef.current) return
     if(!online||storageFull||pendingCount()>0||rejectedItems(match.id).length>0){setToast('Antes de finalizar, sincronize os registros e resolva as recusas deste aparelho.');return}
-    if (!window.confirm('Finalizar o jogo e gerar o scout de cada atleta? Confira se os demais observadores sincronizaram suas ações.')) return
-    let all = events
-    if (match.phase !== 'done') {
-      if (match.phase === 'first' || match.phase === 'second') {
-        const end = record('period_end', null, { period: match.period, clockSeconds: seconds })
-        if (end) all = [...all, end]
-      }
-    }
-    if (!patchMatch({ status: 'finished', phase: 'done', clockRunning: false, clockStartedAt: null, clockBaseSeconds: seconds, sessionsGeneratedAt: serverIso() })) return
-    await flushQueue()
-    const fresh = await fetchMatchBundle(match.id).catch(() => null)
-    if (fresh) {
-      const ids = new Set(fresh.events.map((e) => e.id))
-      all = [...fresh.events, ...all.filter((e) => !ids.has(e.id))]
-    }
-    onSessions(buildSessions(all))
-    setView('summary')
-    setToast('Jogo finalizado. Scout de cada atleta salvo no desempenho do evento.')
+    if (!window.confirm('Confirme que TODOS os observadores sincronizaram ou comunicaram suas pendências. Lances que chegarem após o fechamento ficarão em revisão, sem alterar os números oficiais. Encerrar?')) return
+    closingRef.current=true;setClosing(true);setCloseError('')
+    try {
+      const flush=await flushQueue()
+      if(flush.failed || pendingCount()>0 || rejectedItems(match.id).length>0) throw new Error('Ainda há registros não sincronizados neste aparelho.')
+      const fresh=await fetchCloseSnapshot(match.id)
+      if(fresh.match.commanderUserId!==user.id) throw new Error('O comando mudou de aparelho. Atualize antes de encerrar.')
+      if(fresh.match.status==='finished') {await refresh();setView('summary');return}
+      const closeSeconds=clockSeconds(fresh.match, Date.now()+offset)
+      const endId=fresh.match.phase==='first'||fresh.match.phase==='second'?newEventId():null
+      const all=endId?[...fresh.events,{id:endId,kind:'period_end' as const,athleteId:null,period:fresh.match.period,clockSeconds:closeSeconds,createdBy:user.id,createdAt:serverIso(),deletedAt:null}]:fresh.events
+      const sessions=buildSessions(fresh.match,fresh.players,all)
+      const confirmed=await closeMatchAtomically(fresh,sessions,endId,closeSeconds)
+      onSessions(confirmed)
+      setMatch({...fresh.match,status:'finished',phase:'done',clockRunning:false,clockStartedAt:null,clockBaseSeconds:closeSeconds,atomicCloseVersion:1})
+      setPlayers(fresh.players);setServerEvents(all);setLocalEvents([]);setLocalUndos(new Map())
+      setView('summary');setToast('Jogo e sessões confirmados pelo servidor.')
+      await refresh()
+    } catch (err) {
+      setCloseError(err instanceof Error?err.message:'Encerramento não confirmado. Atualize antes de tentar novamente.')
+      await refresh()
+    } finally {closingRef.current=false;setClosing(false);syncQueueState()}
   }
 
-  function buildSessions(all: MatchEvent[]): SessionRecord[] {
-    if (!match) return []
-    const minutes = minutesPlayed(players, all)
+  function buildSessions(finalMatch:MatchRow,finalPlayers:MatchPlayer[],all: MatchEvent[]): SessionRecord[] {
+    const minutes = minutesPlayed(finalPlayers, all)
     const byPlayer = playerTotals(all)
+    const substitutions=new Set(activeEvents(all).filter(e=>e.kind==='sub_in').map(e=>e.athleteId))
     const createdAt = serverIso()
-    return players
-      .filter((p) => (minutes.get(p.athleteId) ?? 0) > 0 || byPlayer.has(p.athleteId))
+    return finalPlayers
+      .filter((p) => p.starter || (minutes.get(p.athleteId) ?? 0) > 0 || byPlayer.has(p.athleteId) || substitutions.has(p.athleteId))
       .map((p) => {
         const { totals: game } = sessionTotals(byPlayer.get(p.athleteId) ?? emptyGame())
         return {
-          id: `match-${match.id}-${p.athleteId}`,
+          id: `match-${finalMatch.id}-${p.athleteId}`,
           createdAt, updatedAt: createdAt, category, mode: 'game' as const,
           athleteId: p.athleteId, athleteName: p.athleteName, dominantFootSnapshot: p.dominantFoot,
           calendarDate: event.date, periodizationTag: event.mdTag || 'MD', eventTitle: event.title, eventId: event.id, eventType: 'Jogo' as const,
           stats: { game, finishing: Object.fromEntries(FINISHING_KEYS.map((k) => [k, 0])) as SessionRecord['stats']['finishing'] },
-          minutesPlayed: roundMinutes(minutes.get(p.athleteId) ?? 0), matchId: match.id, schemaVersion: 2 as const,
+          minutesPlayed: roundMinutes(minutes.get(p.athleteId) ?? 0), matchId: finalMatch.id, schemaVersion: 2 as const,
         }
       })
   }
@@ -508,7 +516,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   const running = match.clockRunning
 
   const lastOwn=myEvents[myEvents.length-1]??null
-  const finishBlocked=!online||pending>0||storageFull||rejected.length>0
+  const finishBlocked=closing||!online||pending>0||storageFull||rejected.length>0||match.phase==='pre'
   const inPlay = match.phase === 'first' || match.phase === 'second'
   const periodText = inPlay ? (match.period === 1 ? '1ºT' : '2ºT') : PHASE_LABEL[match.phase]
   const filtered = (list: MatchPlayer[]) => list.filter((p) => sector === 'ALL' || p.sector === sector).sort(byTacticalOrder)
@@ -551,6 +559,9 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
         </div>
       </header>
 
+      {closeError && <div role="alert" className="live-alert error"><AlertTriangle size={18}/><div><strong>Encerramento não confirmado</strong><p>{closeError}</p><button className="link-button" onClick={()=>{setCloseError('');void refresh()}} type="button">Atualizar e conferir</button></div></div>}
+      {closing && <div role="status" className="live-alert"><strong>Confirmando o fechamento no servidor… Não feche esta tela.</strong></div>}
+      {events.some(e=>e.status==='revisao'||e.status==='duplicata_suspeita') && <div role="alert" className="live-alert warn"><AlertTriangle size={18}/><div><strong>Registros aguardando revisão</strong><p>Não entram nos números oficiais. Os dados permanecem no servidor para conferência.</p><ul>{events.filter(e=>e.status==='revisao'||e.status==='duplicata_suspeita').map(e=><li key={e.id}>{minuteLabel(e.period,e.clockSeconds)} · {actionLabel(e.kind)} · {e.athleteId?nameOf(e.athleteId):'Equipe'} · {e.createdByName||'Observador'}</li>)}</ul></div></div>}
       {storageFull && (
         <div className="live-alert error" role="alert">
           <AlertTriangle size={18} />
@@ -708,7 +719,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
           <button onClick={undoMine} disabled={!myEvents.length || !canRecord} type="button" aria-label={lastOwn?`Desfazer meu último: ${actionLabel(lastOwn.kind)} · ${lastOwn.athleteId?nameOf(lastOwn.athleteId):'Equipe'}`:'Desfazer meu último'}><Undo2 size={16} /><span>Desfazer meu último</span></button>
           <button onClick={() => setView('summary')} type="button"><Flag size={16} /><span>Resumo</span></button>
           <button onClick={() => void copyReport()} type="button"><Copy size={16} /><span>Copiar relatório</span></button>
-          {isCommander && match.status !== 'finished' && <button className="finish" disabled={finishBlocked} title={finishBlocked?'Sincronize os registros e resolva recusas antes de finalizar':undefined} onClick={() => void finishMatch()} type="button"><Check size={16} /><span>{finishBlocked?'Aguarde sincronização':'Finalizar partida'}</span></button>}
+          {isCommander && match.status !== 'finished' && <button className="finish" disabled={finishBlocked} title={finishBlocked?'Sincronize os registros e resolva recusas antes de finalizar':undefined} onClick={() => void finishMatch()} type="button"><Check size={16} /><span>{closing?'Confirmando…':finishBlocked?'Aguarde sincronização':'Finalizar partida'}</span></button>}
           {match.status === 'finished' && <button onClick={() => setView('summary')} type="button"><Check size={16} /><span>Jogo finalizado</span></button>}
         </footer>
       )}
@@ -742,7 +753,7 @@ function MatchSummary({ match, players, events, clubName, finished, currentSecon
       <div className="lineup-head"><div><strong>{finished ? 'Resumo do jogo' : 'Resumo parcial'}</strong><small>{clubName || 'Nós'} {total.goalsFor} × {total.goalsAgainst} {match.opponent}</small></div><button className="secondary-button compact" onClick={onBack} type="button">{finished ? 'Fechar' : 'Voltar ao jogo'}</button></div>
       <div className="quick-summary-overview"><div><small>Placar</small><strong>{total.goalsFor} × {total.goalsAgainst}</strong></div><div><small>Passes certos</small><strong>{total.accuratePasses}</strong></div><div><small>No gol</small><strong>{total.shotsOnTarget}</strong></div></div>
       <button className="secondary-button" type="button" onClick={onCopy}><Copy size={16}/> Copiar relatório {finished?'do jogo':'parcial'}</button>
-      {finished && <p className="live-note ok"><Check size={14} /> O scout de cada atleta foi salvo e aparece no desempenho do evento, no histórico e no relatório do atleta.</p>}
+      {finished && (match.atomicCloseVersion===1?<p className="live-note ok"><Check size={14}/> Fechamento e sessões confirmados no servidor. Registros em revisão não entram nos números oficiais.</p>:<p className="live-note warn">Fechamento anterior: confira se as sessões aparecem no desempenho do evento antes de usar o relatório.</p>)}
       {warnings.length > 0 && <div className="live-note warn"><AlertTriangle size={14} /><div><strong>Conferir o registro (não bloqueia):</strong>{warnings.map((w) => <span key={w}>{w}</span>)}<small>Os números foram salvos como registrados; o sistema não completa o que faltou. Se faltou marcar a finalização, corrija a sessão do atleta em Números. Enquanto isso, o aproveitamento dele neste jogo fica sem valor.</small></div></div>}
       <h4>Coletivo</h4>
       <div className="table-wrap"><table className="perf-table summary-table"><thead><tr><th>Ação</th><th>1ºT</th><th>2ºT</th><th>Total</th></tr></thead><tbody>

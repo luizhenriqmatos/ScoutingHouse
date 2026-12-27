@@ -200,3 +200,10 @@ test('2º amarelo do mesmo atleta gera 1 vermelho derivado no mesmo minuto; não
   const m = minutesPlayed(lineupOf(['T'], ['T']), [...full(45, 45), y[0], y[1]])
   assert.equal((m.get('T') as number) / 60, 30)
 })
+
+test('lances em revisão e duplicatas não entram no placar nem na minutagem oficial', () => {
+  const data=[...ends(), ev('goal',1,12,'A'), ev('goal',1,13,'A',{status:'revisao'}),ev('pass_ok',1,14,'A',{status:'duplicata_suspeita'}),ev('sub_out',1,20,'A',{status:'revisao'})]
+  assert.equal(collective(data).goalsFor,1)
+  assert.equal(playerTotals(data).get('A')?.accuratePasses,0)
+  assert.equal(mins(minutesPlayed(lineup,data),'A'),70)
+})

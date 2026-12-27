@@ -28,3 +28,16 @@ Não foi testado em partidas reais nem com dois dispositivos conectados ao Supab
 6. Regressão Load: três atletas; duas respostas válidas (450 UA e 200 UA), terceira pendente. Média 325 UA entre respondentes, cobertura 2/3; pendência não é zero. Teste a entrega do formulário sem login de comissão no ambiente autorizado.
 
 Aprovação de Preview não autoriza merge nem migração em produção.
+
+## Evolução: fechamento transacional (candidato separado)
+O scout só apresenta encerramento confirmado depois da resposta da RPC. Ela bloqueia a linha da partida, compara novamente o snapshot, valida contagens e minutos contra eventos confirmados e grava o fim do período, as sessões e o estado da partida numa única transação. Se algum operador registrar enquanto o comandante revisa o snapshot, a tentativa é recusada e o comandante pode atualizar e repetir. O ID de cada sessão continua determinístico; reenvio após uma resposta HTTP perdida apenas lê as sessões já gravadas.
+
+- Eventos individuais e de placar/escanteios recebidos após o fechamento transacional ficam em revisão no servidor; não entram nos totais. A interface lista esses registros. Alterações estruturais tardias (cronômetro, cartão, substituição, desfazer) são recusadas e permanecem na fila local de recusados para conferência humana. Nenhuma aprovação automática de lances tardios.
+- O encerramento de uma partida não garante que todos os aparelhos sem rede transmitiram seus lances. É obrigatório conferir os aparelhos antes de encerrar; a integração real com dois operadores ainda precisa ser homologada. Fechamentos legados não são automaticamente regenerados.
+- Os bloqueios impedem que clientes antigos encerrem partidas por escrita direta após instalar a migration. Não aplicar a migration enquanto ainda se testa a versão anterior no mesmo banco. O rollback do frontend sozinho não reverte o protocolo; não apagar registros, coluna de versão ou tabelas. Revisar a migração e o plano de contingência antes de qualquer publicação.
+
+### Preflight e homologação
+1. No Supabase **staging**, confira os catálogos: `select codigo from public.tipo_partida order by codigo;` Deve existir oficial, amistoso e jogo_treino. O ensaio local com schema-only reproduziu uma falha de FK ao criar clube se os catálogos estiverem vazios.
+2. Somente mediante autorização para staging, aplicar `20261227000000_scout_reference_catalog.sql` (insere apenas referências faltantes) e `20261227010000_scout_atomic_close.sql`. Não aplicar as migrations históricas indiscriminadamente. Produção: não executar.
+3. Testar Preview do candidato conectado ao staging: duas contas autorizadas, registro, offline, reconexão, snapshot concorrente, perda de resposta, repetição, fechamento e fila de revisão. Conferir registros oficiais, não apenas a UI.
+4. `npm run test:live:sql` roda a fixture local. Com uma cópia schema-only autorizada, `SCOUT_SCHEMA_SQL=/caminho/schema.sql npm run test:live:sql` valida sobre o schema real isolado (sem conexão externa). Chromium usa API simulada; não substitui o teste com dois dispositivos e PostgreSQL hospedado.
