@@ -1,0 +1,118 @@
+import {chromium} from 'playwright-core'
+import {execFileSync} from 'node:child_process'
+import {tmpdir} from 'node:os'
+import {join,resolve} from 'node:path'
+import {mkdtempSync,rmSync,readFileSync,existsSync} from 'node:fs'
+import assert from 'node:assert/strict'
+const dist=mkdtempSync(join(tmpdir(),'scout-live-ui-'))
+execFileSync(process.execPath,[resolve('node_modules/vite/bin/vite.js'),'build','--outDir',dist,'--emptyOutDir'],{env:{...process.env,VITE_SUPABASE_URL:'http://127.0.0.1:54321',VITE_SUPABASE_PUBLISHABLE_KEY:'sb_publishable_testlocal'},stdio:'ignore'})
+const USER='11111111-1111-4111-8111-111111111111',OTHER='22222222-2222-4222-8222-222222222222',TEAM='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',MATCH='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',SESSION='cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+const date=new Date(),now=date.toISOString(),iso=`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`
+const event={team_id:TEAM,id:'evt',category:'Sub-17',type:'Jogo',title:'Copa de demonstração',date:iso,md_tag:'MD',opponent:'Visitante',location:'CT',time:'15:00',updated_at:now,deleted_at:null}
+const roster=[['1','Atleta A','GOL','DEF'],['8','Atleta B','MC','MEI'],['9','Atleta C','ATA','ATA'],['11','Atleta D','PE','ATA'],['2','Atleta E','LD','DEF'],['3','Atleta F','ZAG','DEF'],['4','Atleta G','ZAG','DEF'],['6','Atleta H','LE','DEF'],['5','Atleta I','VOL','MEI'],['10','Atleta J','MEI','MEI'],['7','Atleta K','PD','ATA'],['12','Atleta L','GOL','DEF']]
+const athletes=roster.map(([number,name,positions],i)=>({team_id:TEAM,id:'a'+i,category:'Sub-17',name,number,positions,age:'16',height:'',weight:'',dominant_foot:'Direita',updated_at:now,deleted_at:null}))
+const players=roster.map(([number,athlete_name,positions,sector],i)=>({match_id:MATCH,team_id:TEAM,athlete_id:'a'+i,athlete_name,number,positions,sector,dominant_foot:'Direita',starter:i!==11,on_field:i!==11,updated_at:now}))
+const m={id:MATCH,team_id:TEAM,category:'Sub-17',calendar_event_id:'evt',opponent:'Visitante',match_date:iso,status:'live',phase:'first',period:1,clock_running:false,clock_started_at:null,clock_base_seconds:780,commander_user_id:USER,commander_name:'Comissão Demo',opponent_goals:0,sessions_generated_at:null,updated_at:now}
+let ownScope='ALL'
+let events=[{id:'other-1',match_id:MATCH,team_id:TEAM,kind:'pass_ok',athlete_id:'a0',period:1,clock_seconds:600,created_by:OTHER,created_by_name:'Observador Defesa',created_at:new Date(date-30000).toISOString(),deleted_at:null}]
+const user={id:USER,aud:'authenticated',role:'authenticated',email:'teste@example.invalid',app_metadata:{},user_metadata:{},created_at:now}
+const jwt=Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:USER,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated'})).toString('base64url')+'.test'
+const session={access_token:jwt,refresh_token:'test',token_type:'bearer',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,user}
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking',...(process.env.SCOUT_SERVERLESS_CHROME==='1'?['--single-process','--no-zygote']:[])]})
+let offline=false
+try{
+ const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:1})
+ await ctx.addInitScript(({session,user})=>{localStorage.setItem('sb-127-auth-token',JSON.stringify(session));localStorage.setItem('scouthouse_legal_'+user.id,'999')},{session,user})
+ await ctx.route('**/*',async route=>{
+  const u=new URL(route.request().url()),path=u.pathname,method=route.request().method()
+  if(u.hostname==='scout.test'){
+   const p=path.startsWith('/assets/')||path.startsWith('/fonts/')?dist+path:join(dist,'index.html')
+   if(!existsSync(p))return route.fulfill({status:404,body:'missing'})
+   const ct=p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':p.endsWith('.woff2')?'font/woff2':'text/html'
+   return route.fulfill({status:200,contentType:ct,body:readFileSync(p)})
+  }
+  if(u.hostname!=='127.0.0.1'||u.port!=='54321')return route.abort()
+  if(offline)return route.abort()
+  const hdr={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*','access-control-expose-headers':'content-range','content-type':'application/json'}
+  if(method==='OPTIONS')return route.fulfill({status:204,headers:hdr})
+  const answer=(body,status=200)=>route.fulfill({status,headers:{...hdr,...(Array.isArray(body)?{'content-range':body.length?'0-'+(body.length-1)+'/'+body.length:'*/0'}:{})},body:JSON.stringify(body)})
+  if(path==='/auth/v1/user')return answer(user)
+  if(path.startsWith('/rest/v1/rpc/')){
+   const rpc=path.split('/').pop(),payload=route.request().postDataJSON()??{}
+   if(rpc==='my_clubs')return answer([{team_id:TEAM,name:'Clube Demo',role:'admin',athletes:12,sessions:0,evaluations:0,categorias:null}])
+   if(rpc==='can_create_club')return answer(true)
+   if(rpc==='server_now')return answer(new Date().toISOString())
+   if(rpc==='assumir_setor'){ownScope=payload.p_escopo;return answer({id:SESSION,user_id:USER,user_name:'Comissão Demo',escopo:ownScope})}
+   return answer(null)
+  }
+  const tbl=path.split('/').pop()
+  if(tbl==='match_events'){
+   if(method==='POST'){const rows=route.request().postDataJSON();for(const row of rows){assert.ok(row.created_by===USER);assert.ok(row.athlete_id!=='a0');if(!events.some(e=>e.id===row.id))events.push({...row,deleted_at:null})}return route.fulfill({status:201,headers:hdr,body:''})}
+   if(method==='PATCH'){const id=u.searchParams.get('id')?.slice(3);const row=events.find(e=>e.id===id);assert.ok(row&&row.created_by===USER);Object.assign(row,route.request().postDataJSON());return route.fulfill({status:204,headers:hdr,body:''})}
+   return answer(events)
+  }
+  if(tbl==='matches'){if(method==='PATCH'){Object.assign(m,route.request().postDataJSON());return route.fulfill({status:204,headers:hdr,body:''})}return method==='GET'?answer(m):route.fulfill({status:201,headers:hdr,body:''})}
+  if(tbl==='match_players')return answer(players)
+  if(tbl==='sessao_registro')return answer([{id:SESSION,user_id:USER,user_name:'Comissão Demo',escopo:ownScope},{id:'other-session',user_id:OTHER,user_name:'Observador Defesa',escopo:'DEF'}])
+  if(method!=='GET')return answer([])
+  if(tbl==='app_config')return answer({valor:1})
+  if(tbl==='categoria')return answer([{nome:'Sub-17'}])
+  if(tbl==='athletes')return answer(athletes)
+  if(tbl==='calendar_events')return answer([event])
+  if(tbl==='teams')return answer({name:'Clube Demo'})
+  if(tbl==='aceite_usuario')return answer([{versao:999}])
+  return answer([])
+ })
+ const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message))
+ await page.goto('http://scout.test/app')
+ await page.getByRole('button',{name:/Clube Demo/}).click({timeout:15000})
+ await page.getByRole('button',{name:/Sub-17/}).click({timeout:15000})
+ await page.getByRole('button',{name:/Calendário MD|Agenda/}).click({timeout:15000})
+ await page.getByRole('button',{name:'Abrir Jogo ao vivo'}).click({timeout:15000})
+ await page.getByLabel('Nome do operador').fill('Comissão Demo')
+ await page.getByRole('button',{name:'Iniciar scout',exact:true}).click()
+ await page.getByRole('button',{name:'Registro rápido',exact:true}).waitFor({timeout:15000})
+ const quick=page.getByRole('region',{name:'Modo de registro rápido'})
+ await quick.waitFor()
+ assert.ok(await quick.getByRole('button',{name:'Passe certo',exact:true}).isDisabled())
+ await quick.getByRole('button',{name:/1 · Atleta A/}).click()
+ assert.ok(await quick.getByRole('button',{name:'Passe certo: Atleta A'}).isDisabled())
+ assert.ok(await quick.getByText(/Setor de Observador Defesa/).isVisible())
+ await quick.getByRole('button',{name:'8 · Atleta B'}).click()
+ await quick.getByRole('button',{name:'Passe certo: Atleta B'}).click()
+ await quick.getByText('Passe certo · Atleta B',{exact:true}).waitFor()
+ assert.ok(await quick.getByRole('button',{name:'Passe certo: Atleta B'}).getByText('1',{exact:true}).isVisible())
+ await quick.getByRole('button',{name:'Passe errado: Atleta B'}).click()
+ await quick.getByText('Passe errado · Atleta B',{exact:true}).waitFor()
+ await quick.getByRole('button',{name:'Desfazer último registro mostrado'}).click()
+ await quick.getByRole('button',{name:'Passe errado: Atleta B'}).getByText('0',{exact:true}).waitFor()
+ assert.ok(await quick.getByRole('button',{name:'Passe certo: Atleta B'}).getByText('1',{exact:true}).isVisible())
+ await quick.getByRole('button',{name:'9 · Atleta C'}).click()
+ await quick.getByRole('button',{name:'Finalização no gol: Atleta C'}).click()
+ await quick.getByRole('button',{name:'Gol: Atleta C',exact:true}).click()
+ await quick.getByText('Gol · Atleta C',{exact:true}).waitFor()
+ assert.ok(await page.getByLabel(/Placar: Clube Demo 1 a 0/).isVisible())
+ await page.waitForFunction(()=>document.querySelector('.live-sync-state')?.textContent==='Sem pendências locais',{},{timeout:15000})
+ await page.evaluate(()=>document.querySelector('.live-shell')?.scrollTo(0,0))
+ assert.ok(await page.evaluate(()=>document.querySelector('.live-shell').scrollWidth<=document.querySelector('.live-shell').clientWidth))
+ if(process.env.SCOUT_SCREENSHOT_DIR){await page.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'quick-mobile.png')});await quick.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'quick-controls.png')})}
+ await page.getByRole('button',{name:'Painel completo',exact:true}).click()
+ await page.getByRole('region',{name:'Substituições'}).waitFor()
+ await page.getByRole('button',{name:'Registro rápido',exact:true}).click()
+ await quick.getByRole('button',{name:'8 · Atleta B'}).click()
+ offline=true;await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
+ await quick.getByRole('button',{name:'Desarme: Atleta B'}).click()
+ await page.getByText(/Sem conexão · 1 na fila/).waitFor()
+ assert.ok(await page.getByRole('button',{name:'Aguarde sincronização'}).isDisabled())
+ offline=false;await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+ await page.waitForFunction(()=>document.querySelector('.live-sync-state')?.textContent==='Sem pendências locais',{},{timeout:15000})
+ await page.getByRole('button',{name:'Resumo',exact:true}).click()
+ await page.getByText('Resumo parcial',{exact:true}).waitFor()
+ assert.ok(await page.getByRole('button',{name:'Copiar relatório parcial'}).isVisible())
+ if(process.env.SCOUT_SCREENSHOT_DIR)await page.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'quick-summary.png')})
+ assert.equal(events.filter(e=>e.created_by===OTHER&&!e.deleted_at).length,1)
+ assert.ok(events.some(e=>e.kind==='pass_bad'&&e.deleted_at))
+ assert.ok(events.some(e=>e.kind==='tackle'&&!e.deleted_at))
+ assert.deepEqual(errors,[])
+ console.log('LIVE QUICK OK: entrada pelo calendário, titular escolhido, setor bloqueado, ações e placar, desfazer específico, painel completo, fila offline/reconexão, resumo parcial.')
+}finally{await browser.close();rmSync(dist,{recursive:true,force:true})}
