@@ -19,7 +19,7 @@ const user={id:USER,aud:'authenticated',role:'authenticated',email:'teste@exampl
 const jwt=Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:USER,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated'})).toString('base64url')+'.test'
 const session={access_token:jwt,refresh_token:'test',token_type:'bearer',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,user}
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking',...(process.env.SCOUT_SERVERLESS_CHROME==='1'?['--single-process','--no-zygote']:[])]})
-let offline=false
+let offline=false, closeAttempts=0, savedSessions=[]
 try{
  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:1})
  await ctx.addInitScript(({session,user})=>{localStorage.setItem('sb-127-auth-token',JSON.stringify(session));localStorage.setItem('scouthouse_legal_'+user.id,'999')},{session,user})
@@ -42,6 +42,16 @@ try{
    if(rpc==='my_clubs')return answer([{team_id:TEAM,name:'Clube Demo',role:'admin',athletes:12,sessions:0,evaluations:0,categorias:null}])
    if(rpc==='can_create_club')return answer(true)
    if(rpc==='server_now')return answer(new Date().toISOString())
+   if(rpc==='scout_close_snapshot')return answer({match:m,players,events})
+   if(rpc==='scout_close_match'){
+     closeAttempts++;
+     if(closeAttempts===1)return answer({code:'P0001',message:'SNAPSHOT_CHANGED: chegaram registros; atualize e tente novamente.'},400)
+     assert.equal(payload.p_match,MATCH);assert.equal(payload.p_sessions.filter(r=>r.athlete_id==='a2')[0].goals,1);assert.equal(payload.p_sessions.filter(r=>r.athlete_id==='a2')[0].shots_on_target,2)
+     savedSessions=payload.p_sessions;
+     events.push({id:payload.p_end_id,match_id:MATCH,team_id:TEAM,kind:'period_end',athlete_id:null,period:1,clock_seconds:payload.p_seconds,created_by:USER,created_at:new Date().toISOString(),deleted_at:null})
+     Object.assign(m,{status:'finished',phase:'done',clock_running:false,clock_base_seconds:payload.p_seconds,atomic_close_version:1,sessions_generated_at:new Date().toISOString()})
+     return answer({already_closed:false,sessions:savedSessions})
+   }
    if(rpc==='assumir_setor'){ownScope=payload.p_escopo;return answer({id:SESSION,user_id:USER,user_name:'Comissão Demo',escopo:ownScope})}
    return answer(null)
   }
@@ -52,6 +62,7 @@ try{
    return answer(events)
   }
   if(tbl==='matches'){if(method==='PATCH'){Object.assign(m,route.request().postDataJSON());return route.fulfill({status:204,headers:hdr,body:''})}return method==='GET'?answer(m):route.fulfill({status:201,headers:hdr,body:''})}
+  if(tbl==='scout_sessions'&&method==='GET')return answer(savedSessions)
   if(tbl==='match_players')return answer(players)
   if(tbl==='sessao_registro')return answer([{id:SESSION,user_id:USER,user_name:'Comissão Demo',escopo:ownScope},{id:'other-session',user_id:OTHER,user_name:'Observador Defesa',escopo:'DEF'}])
   if(method!=='GET')return answer([])
@@ -113,6 +124,19 @@ try{
  assert.equal(events.filter(e=>e.created_by===OTHER&&!e.deleted_at).length,1)
  assert.ok(events.some(e=>e.kind==='pass_bad'&&e.deleted_at))
  assert.ok(events.some(e=>e.kind==='tackle'&&!e.deleted_at))
+ await page.getByRole('button',{name:'Voltar ao jogo'}).click()
+ page.on('dialog',d=>d.accept())
+ await page.getByRole('button',{name:'Finalizar partida'}).click()
+ await page.getByText('Encerramento não confirmado',{exact:true}).waitFor()
+ assert.equal(savedSessions.length,0)
+ assert.equal(m.status,'live')
+ await page.getByRole('button',{name:'Finalizar partida'}).click()
+ await page.getByText('Fechamento e sessões confirmados no servidor.',{exact:false}).waitFor()
+ assert.equal(savedSessions.length,11)
+ assert.equal(new Set(savedSessions.map(s=>s.id)).size,11)
+ events.push({id:'late-action',match_id:MATCH,team_id:TEAM,kind:'pass_bad',athlete_id:'a0',period:1,clock_seconds:500,created_by:OTHER,created_by_name:'Observador Defesa',created_at:new Date().toISOString(),deleted_at:null,status:'revisao'})
+ await page.getByText('Registros aguardando revisão',{exact:true}).waitFor({timeout:15000})
+ assert.equal(savedSessions.find(s=>s.athlete_id==='a0').wrong_passes,0)
  assert.deepEqual(errors,[])
- console.log('LIVE QUICK OK: entrada pelo calendário, titular escolhido, setor bloqueado, ações e placar, desfazer específico, painel completo, fila offline/reconexão, resumo parcial.')
+ console.log('LIVE QUICK OK: entrada pelo calendário, titular escolhido, setor bloqueado, ações e placar, desfazer específico, painel completo, fila offline/reconexão, resumo parcial, snapshot obsoleto recusado, fechamento confirmado e lance tardio em revisão.')
 }finally{await browser.close();rmSync(dist,{recursive:true,force:true})}

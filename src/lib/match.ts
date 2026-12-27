@@ -45,6 +45,8 @@ export type MatchEvent = {
   createdByName?: string
   createdAt: string
   deletedAt: string | null
+  /** Server adjudication; missing on optimistic local events and legacy rows. */
+  status?: 'confirmado' | 'duplicata_suspeita' | 'anulado' | 'revisao'
 }
 
 export type ClockState = {
@@ -221,7 +223,7 @@ export function minuteLabel(period: Period, seconds: number) {
 
 /* ---------- totais ---------- */
 
-export const activeEvents = (events: MatchEvent[]) => events.filter((e) => !e.deletedAt)
+export const activeEvents = (events: MatchEvent[]) => events.filter((e) => !e.deletedAt && (!e.status || e.status === 'confirmado'))
 
 export type PlayerTotals = Record<GameMetric, number>
 export const emptyTotals = (): PlayerTotals => ({
