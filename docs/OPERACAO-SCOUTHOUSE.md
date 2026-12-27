@@ -83,3 +83,29 @@ pnpm test:live:browser
 O teste de browser usa dados fictícios e bloqueia requisições externas aos fixtures.
 Verificar deploy, falhas de CI e revisões no GitHub/Vercel; comunicar apenas mudanças
 relevantes. Se falhar, investigar causa e corrigir em branch, sem promover produção.
+
+## Evidência de homologação — 27/12/2026
+
+- CI e Vercel Preview executados com sucesso. A configuração Preview passou a
+  apontar ao staging, sem alterar Production.
+- Catálogo e fechamento atômico instalados no staging mediante autorização.
+  Verificados 3 tipos de partida, 18 eventos de referência, 2 RPCs e 3 triggers.
+  Ensaio PostgreSQL com rollback: observador não encerra, contagens adulteradas
+  são recusadas, retry não duplica e lance tardio vai para revisão.
+- No Preview real, duas sessões de navegador independentes, usando identidades
+  fictícias, passaram por login, aceite, criação de clube, convite de analista
+  restrito ao Sub-17, escalação (11 titulares, 1 reserva) e scout.
+  Placar 1 × 0; 2 passes certos; passe errado desfeito; setor do analista
+  bloqueado para o comandante. Fechamento confirmado pelo servidor:
+  11 sessões únicas, 1 gol, 2 finalizações no alvo incluindo o gol, 2 passes
+  certos, 0 errados, 1 evento desfeito. O observador recebeu estado encerrado.
+- Coleta PSE real com 3 participantes: 5 × 90 = 450 UA, 4 × 50 = 200 UA,
+  terceiro pendente; média 325 UA, cobertura 2/3 (67%). Link de uso único
+  recusado após reabertura. Dados de QA foram mantidos no staging.
+- Diferença de rótulo e contagem encontrada no resumo: ações de lançamento
+  são exclusivas, porém relatório oficial deve incluir gols nas finalizações
+  no alvo. Corrigida projeção do resumo e do relatório copiado, sem alterar
+  o registro dos eventos nem as sessões já existentes.
+- Ainda faltam homologação em aparelhos físicos, interrupção real de rede,
+  teste de duração/substituições em campo e revisão formal do histórico
+  de migrações antes da produção. Não equivale a autorização de lançamento.
