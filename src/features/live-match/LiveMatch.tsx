@@ -608,11 +608,19 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
         <p className="live-note"><AlertTriangle size={15} /> O relógio deste aparelho mudou {Math.abs(Math.round(clockJump / 1000))} s em relação ao servidor. Os horários seguem corrigidos pelo servidor. <button className="link-button" onClick={() => setClockJump(0)} type="button">Entendi</button></p>
       )}
 
-      {!readOnly && match.status!=='finished' && <div className="live-note" role="status">
-        {writing?'Gravando no aparelho…':sealed?'Registro pausado para confirmação.':'Cada lance só aparece após gravação local.'}{!offlineShell&&<span> Retomada após recarga ainda não preparada neste navegador.</span>}{persistentStorage===false&&<button className="link-button" type="button" onClick={async()=>{try{const ok=await navigator.storage.persist();setPersistentStorage(ok);if(!ok)setToast('O navegador não garantiu retenção. Não limpe os dados e exporte as pendências.')}catch{setToast('Retenção persistente não disponível.')}}}>Proteger dados locais</button>}{(pending>0||rejected.length>0)&&<button className="link-button" onClick={()=>void exportPending()} type="button">Exportar pendências</button>}
-        {!isCommander && <><button type="button" className="secondary-button compact" disabled={writing||!online||pending>0||rejected.length>0||storageFull} onClick={()=>void changeObserverReady(true)}>Confirmar sincronização</button>{sealed&&<button type="button" className="secondary-button compact" disabled={writing||!online} onClick={()=>void changeObserverReady(false)}>Retomar registro</button>}</>}
-        {isCommander&&sealed&&<button className="secondary-button compact" disabled={!online||writing||closing} onClick={async()=>{try{const check=await fetchCloseSnapshot(match.id);if(check.match.status!=='finished')await outbox.unseal();await refresh()}catch{setToast('Não foi possível confirmar o estado do jogo.')}}}>Retomar após conferência</button>}{isCommander&&<span>{participants.filter(o=>o.userId!==user.id&&o.confirmedAt).length}/{participants.filter(o=>o.userId!==user.id).length} observadores confirmados</span>}
-      </div>}
+      {!readOnly && match.status!=='finished' && <section className="live-note live-safety" aria-label="Segurança do registro">
+        <div className="live-safety-main" role="status">
+          <span className="live-safety-state"><span className="live-safety-dot"/>{writing?'Gravando no aparelho…':sealed?'Registro pausado para confirmação.':'Gravação local antes do envio'}</span>
+          {isCommander&&<span className="live-safety-observers">{participants.filter(o=>o.userId!==user.id&&o.confirmedAt).length}/{participants.filter(o=>o.userId!==user.id).length} observadores confirmados</span>}
+        </div>
+        {!offlineShell&&<div className="live-safety-warning" role="status"><AlertTriangle size={14}/><span>Retomada após recarga ainda não preparada neste navegador.</span></div>}
+        <div className="live-safety-actions">
+          {persistentStorage===false&&<button className="secondary-button compact" type="button" onClick={async()=>{try{const ok=await navigator.storage.persist();setPersistentStorage(ok);if(!ok)setToast('O navegador não garantiu retenção. Não limpe os dados e exporte as pendências.')}catch{setToast('Retenção persistente não disponível.')}}}>Proteger dados locais</button>}
+          {(pending>0||rejected.length>0)&&<button className="secondary-button compact" onClick={()=>void exportPending()} type="button">Exportar pendências</button>}
+          {!isCommander && <><button type="button" className="secondary-button compact" disabled={writing||!online||pending>0||rejected.length>0||storageFull} onClick={()=>void changeObserverReady(true)}>Confirmar sincronização</button>{sealed&&<button type="button" className="secondary-button compact" disabled={writing||!online} onClick={()=>void changeObserverReady(false)}>Retomar registro</button>}</>}
+          {isCommander&&sealed&&<button className="secondary-button compact" disabled={!online||writing||closing} onClick={async()=>{try{const check=await fetchCloseSnapshot(match.id);if(check.match.status!=='finished')await outbox.unseal();await refresh()}catch{setToast('Não foi possível confirmar o estado do jogo.')}}}>Retomar após conferência</button>}
+        </div>
+      </section>}
       {readOnly && <p className="live-note">Seu acesso é só de leitura: você acompanha, mas não registra ações.</p>}
 
       {view === 'lineup' && isCommander && (

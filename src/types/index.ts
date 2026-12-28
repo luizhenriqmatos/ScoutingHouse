@@ -2,7 +2,7 @@ export type CategoryId = 'Sub-9' | 'Sub-11' | 'Sub-13' | 'Sub-14' | 'Sub-15' | '
 export type ScoutMode = 'game' | 'finishing'
 export type Foot = 'Direita' | 'Esquerda' | 'Ambidestro'
 export type EventType = 'Jogo' | 'Treino'
-export type TabId = 'roster' | 'calendar' | 'scout' | 'performance' | 'evaluations' | 'load'
+export type TabId = 'overview' | 'roster' | 'calendar' | 'scout' | 'performance' | 'evaluations' | 'load'
 export type CalendarView = 'month' | 'week'
 
 /**

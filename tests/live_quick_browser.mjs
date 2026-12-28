@@ -86,6 +86,13 @@ try{
  await page.getByRole('button',{name:'Registro rápido',exact:true}).waitFor({timeout:15000})
  const quick=page.getByRole('region',{name:'Modo de registro rápido'})
  await quick.waitFor()
+ const safety=page.getByRole('region',{name:'Segurança do registro'})
+ assert.ok(await safety.getByText('Gravação local antes do envio',{exact:true}).isVisible())
+ assert.ok(await safety.getByText('1/1 observadores confirmados',{exact:true}).isVisible())
+ assert.ok(await safety.getByText(/Retomada após recarga ainda não preparada/).isVisible())
+ assert.ok(await safety.evaluate(e=>e.scrollWidth<=e.clientWidth+1))
+ for(const button of await safety.getByRole('button').all()){const box=await button.boundingBox();assert.ok(box&&box.height>=44)}
+
  assert.ok(await quick.getByRole('button',{name:'Passe certo',exact:true}).isDisabled())
  await quick.getByRole('button',{name:/1 · Atleta A/}).click()
  assert.ok(await quick.getByRole('button',{name:'Passe certo: Atleta A'}).isDisabled())
