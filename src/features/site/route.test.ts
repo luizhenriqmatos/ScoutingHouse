@@ -41,3 +41,15 @@ test('âncoras da landing page continuam na página pública, inclusive após ha
   assert.equal(chooseRootView({pathname:'/',search:'',hash:'#access_token=xyz',hasSession:false}),'app')
   assert.equal(chooseRootView({pathname:'/app',search:'',hash:'#carga',hasSession:false}),'app')
 })
+
+test('campanha com UTM abre landing, parâmetros de acesso e links mistos preservam o app',()=>{
+  assert.equal(at({search:'?utm_source=instagram&utm_medium=paid&utm_campaign=scout'}),'site')
+  assert.equal(at({search:'?fbclid=x&gclid=y',hash:'#scout-demo'}),'site')
+  assert.equal(at({search:'?utm_source=instagram&convite=abc'}),'app')
+  assert.equal(at({search:'?utm_source=instagram&pagina=privacidade'}),'app')
+  assert.equal(at({search:'?utm_source=instagram',hash:'#access_token=xyz'}),'app')
+  assert.equal(at({search:'?utm_source=instagram',hasSession:true}),'app')
+  assert.equal(at({search:'?unknown=1'}),'app')
+  assert.equal(at({hash:'#faq'}),'site')
+  assert.equal(at({search:'?utm_campaign=teste',hash:'#relatorio'}),'site')
+})

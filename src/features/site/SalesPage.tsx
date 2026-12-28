@@ -1,96 +1,77 @@
-import { useEffect } from 'react'
-import { Activity, BarChart3, CalendarDays, CheckCircle2, ClipboardCheck, FileText, Link2, LockKeyhole, Smartphone, Swords, Target, Users, WifiOff } from 'lucide-react'
-import { LoadDemo } from './LoadDemo'
+import {useEffect} from 'react'
+import {Activity,ArrowDown,ArrowRight,ArrowUpRight,CalendarDays,Check,ClipboardCheck,FileText,LockKeyhole,Smartphone,Swords,WifiOff} from 'lucide-react'
+import {ScoutDemo} from './ScoutDemo'
+import {LoadDemo} from './LoadDemo'
 import './site.css'
 
 const APP='/app'
 const SIGNUP='/app?cadastro=1'
-const NAV=[['#inicio','Início'],['#recursos','Recursos'],['#demo','Demonstração'],['#como-funciona','Como funciona'],['#comecar','Começar']]
-const DAYS=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom']
-const BARS=[80,480,325,400,240,80,720]
-const FEATURES=[
-  {icon:Swords,title:'Scout de jogo ao vivo',text:'Registre lances, escalações e substituições. Distribua os setores entre observadores da mesma comissão.'},
-  {icon:CalendarDays,title:'Calendário MD',text:'Organize jogos e treinos por categoria. Acompanhe a periodização dos compromissos até o dia da partida.'},
-  {icon:Activity,title:'Controle de carga',text:'Colete a percepção de esforço e minutos individuais. Visualize a carga por atleta e a média do grupo.'},
-  {icon:Target,title:'Scout de treinamento',text:'Registre finalizações com a perna dominante e não dominante e acompanhe indicadores técnicos.'},
-  {icon:ClipboardCheck,title:'Avaliações de atletas',text:'Guarde avaliações periódicas, critérios e histórico de desenvolvimento de cada atleta.'},
-  {icon:FileText,title:'Desempenho e relatórios',text:'Reúna os registros do campo em indicadores, comparações entre períodos e relatórios para a comissão.'},
+const NAV=[['#recursos','Produto'],['#demo','Demo PSE'],['#como-funciona','Como funciona'],['#faq','Dúvidas']]
+const PAIN=[
+ {index:'01',problem:'Lances anotados em lugares diferentes.',answer:'Um scout por partida, com observadores por setor e correções registradas.',icon:Swords},
+ {index:'02',problem:'Esforço dos atletas disperso em mensagens.',answer:'PSE individual por link, minutos e carga calculada na rotina da comissão.',icon:Activity},
+ {index:'03',problem:'Relatórios montados às pressas depois do jogo.',answer:'Ações confirmadas viram estatísticas, destaques e relatório pós-jogo.',icon:FileText},
 ]
-function LoadChart({compact=false}:{compact?:boolean}){
-  return <div className={'sales-chart '+(compact?'compact':'')} aria-label="Exemplo fictício de carga média diária em unidades arbitrárias">
-    <div className="chart-heading"><div><span>SEMANA DE TREINAMENTO</span><strong>Carga média do grupo</strong></div><span className="chart-unit">UA</span></div>
-    <div className="chart-grid">{BARS.map((v,i)=><div className="chart-day" key={DAYS[i]}><b>{v}</b><div className="chart-track"><span className={i===6?'match':''} style={{height:`${v/800*100}%`}}/></div><small>{DAYS[i]}</small></div>)}</div>
-    <div className="chart-footer"><span><i/> Treino</span><span><i className="game"/> Jogo</span><span>Dados ilustrativos</span></div>
-  </div>
-}
-function HeroDashboard(){
-  return <div className="hero-dashboard" aria-label="Prévia ilustrativa ScoutHouse Load">
-    <div className="dash-top"><div><span className="dash-mark">S</span><b>SCOUTHOUSE</b></div><span className="dash-badge">SUB-17 · MD-3</span></div>
-    <div className="dash-grid"><div className="dash-stat"><span>Carga média</span><b>325 <small>UA</small></b></div><div className="dash-stat"><span>Cobertura</span><b>67<small>%</small></b><span>2 de 3 respostas</span></div></div>
-    <LoadChart compact/>
-    <div className="dash-table"><div><span>ATLETA</span><span>PSE</span><span>MIN</span><span>UA</span></div>{[['Atleta A','6','75','450'],['Atleta B','4','50','200'],['Atleta C','—','—','—']].map(row=><div key={row[0]}>{row.map((v,i)=><span key={i}>{v}</span>)}</div>)}</div>
-    <div className="dash-caption"><CheckCircle2 size={14}/> Exemplo fictício · controle de carga</div>
-  </div>
-}
-function FormMock(){
-  return <div className="form-mock" aria-label="Ilustração de formulário individual de esforço">
-    <div className="form-top"><span className="dash-mark">S</span><strong>SCOUTHOUSE LOAD</strong></div>
-    <small>ATLETA A · TREINO MD-4</small>
-    <h3>Como foi sua sessão?</h3><p>Considerando a sessão inteira, quanto esforço você sentiu?</p>
-    <div className="form-scale">{Array.from({length:11},(_,i)=><span key={i} className={i===7?'chosen':''}>{i}</span>)}</div>
-    <div className="scale-label"><span>Nenhum esforço</span><span>Máximo</span></div>
-    <div className="form-duration"><span>Minutos realizados</span><b>90 min</b></div>
-    <div className="form-submit">Enviar resposta <CheckCircle2 size={15}/></div>
-    <small>Ilustração · sem dados reais</small>
-  </div>
+const FAQ=[
+ ['É preciso instalar um aplicativo?','Não. O ScoutHouse abre no navegador do celular ou computador. Para operar o scout com conexão instável, entre e prepare o navegador e a partida antes de ir a campo.'],
+ ['E se a internet cair durante a partida?','O registro ao vivo usa uma fila local de ações. Quando a conexão volta, os lances podem ser sincronizados; antes do encerramento, os observadores devem confirmar a sincronização. O armazenamento do aparelho pode falhar, portanto é importante manter contingência e testar o fluxo antes do jogo.'],
+ ['Como é calculada a carga de treinamento?','A percepção subjetiva de esforço (PSE) é multiplicada pelos minutos efetivamente realizados. A média do grupo usa somente respostas recebidas. O formulário por link exige conexão e não estima automaticamente risco de lesão.'],
+ ['O relatório inventa estatísticas?','Não. Os números vêm dos lances confirmados, com regras de contagem explícitas. Registros anulados ou em revisão ficam de fora, e a comissão confere a cobertura antes de divulgar.'],
+ ['Posso trabalhar com várias categorias?','Sim. O clube define as categorias utilizadas e os acessos de sua comissão. Você organiza elenco, compromissos, scout, carga e histórico por categoria.'],
+]
+function Brand({footer=false}:{footer?:boolean}){
+ return <a className={'site-logo'+(footer?' footer-logo':'')} href="#inicio" aria-label="ScoutHouse · Início"><span className="site-mark">S</span><span>SCOUT<span className="brand-house">HOUSE</span></span></a>
 }
 export function SalesPage(){
-  useEffect(()=>{
-    const previous=document.title
-    document.title='ScoutHouse — Scout, controle de carga e desempenho'
-    return()=>{document.title=previous}
-  },[])
-  return <div className="site">
-    <header className="site-header">
-      <a className="site-logo" href="#inicio" aria-label="ScoutHouse"><span className="site-mark">S</span><span>SCOUTHOUSE</span></a>
-      <nav aria-label="Seções da página">{NAV.map(([href,label])=><a key={href} href={href}>{label}</a>)}</nav>
-      <div className="site-header-right"><a className="site-login" href={APP}>Entrar</a><a className="btn btn-accent small" href={SIGNUP}>Criar conta</a></div>
-    </header>
-    <main id="inicio">
-      <section className="hero">
-        <div className="hero-art" aria-hidden="true"/>
-        <div className="hero-text"><p className="hero-context">Para comissões técnicas do futebol de base</p>
-          <h1>Saiba como<br/>seu time treinou.<br/><span>Antes do próximo jogo.</span></h1>
-          <p className="hero-sub">Reúna scout, carga de treino e calendário em um só lugar. Cada atleta responde pelo celular; a comissão acompanha o microciclo.</p>
-          <div className="hero-actions"><a className="btn btn-accent" href="#demo">Testar demonstração</a><a className="hero-link" href={SIGNUP}>Criar minha conta</a></div>
-          <div className="hero-tags"><span><Smartphone size={15}/> No celular</span><span><Users size={15}/> Por categoria</span><span><LockKeyhole size={15}/> Controle de acesso</span></div>
-        </div>
-        <div className="hero-visual"><HeroDashboard/></div>
-      </section>
-      <LoadDemo/>
-      <section className="site-wrap resource-section" id="recursos">
-        <div className="section-intro"><div><p className="kicker dark-kicker">O HUB DA COMISSÃO TÉCNICA</p><h2>Tudo o que acontece<br/>no campo, em um lugar.</h2></div><p>Do registro rápido à leitura do desempenho. Organize a rotina por clube, categoria e compromisso, sem depender de planilhas soltas.</p></div>
-        <div className="resource-grid">{FEATURES.map(({icon:Icon,title,text})=><article key={title} className={title==='Controle de carga'?'featured':''}><span className="feature-icon"><Icon size={24} strokeWidth={1.8}/></span><h3>{title}</h3><p>{text}</p>{title==='Controle de carga'&&<a href="#carga">Ver como funciona</a>}</article>)}</div>
-      </section>
-      <section className="load-showcase site-wrap" id="carga">
-        <div className="load-copy"><p className="kicker">SCOUTHOUSE LOAD</p><h2>Conheça a carga.<br/><span>Entenda o microciclo.</span></h2><p>O atleta responde à percepção subjetiva de esforço (PSE) e informa os minutos efetivamente realizados. O ScoutHouse calcula a carga da sessão e organiza as informações para a comissão.</p>
-          <div className="formula"><b>PSE × minutos</b><span> = </span><b>UA</b><small>Unidades arbitrárias de carga</small></div>
-          <ul><li><Link2 size={18}/> Link individual de resposta</li><li><Activity size={18}/> Carga por atleta e média diária do grupo</li><li><BarChart3 size={18}/> Histórico semanal e cobertura das respostas</li></ul>
-          <p className="load-disclaimer">Os dados apoiam a avaliação da comissão. Não substituem decisões profissionais nem estimam automaticamente risco de lesão.</p>
-        </div>
-        <div className="load-visual"><FormMock/><div className="load-chart-preview"><LoadChart/></div></div>
-      </section>
-      <section className="site-wrap workflow" id="como-funciona">
-        <div className="section-intro"><div><p className="kicker dark-kicker">COMO FUNCIONA</p><h2>Uma rotina conectada.</h2></div><p>O mesmo histórico acompanha o atleta do início da semana até a análise da partida.</p></div>
-        <div className="workflow-grid">
-          <article><CalendarDays size={28}/><h3>Planeje</h3><p>Organize a categoria e os compromissos no calendário MD.</p></article>
-          <article><Swords size={28}/><h3>Registre</h3><p>Faça o scout em campo e abra a coleta individual após a sessão.</p></article>
-          <article><BarChart3 size={28}/><h3>Analise</h3><p>Consulte carga observada, desempenho, pendências de resposta e evolução individual.</p></article>
-        </div>
-      </section>
-      <section className="site-wrap reliability" id="sobre"><div><p className="kicker">FEITO PARA A ROTINA DE CAMPO</p><h2>A informação precisa acompanhar o jogo.</h2><p>O ScoutHouse foi pensado para a comissão por categoria. A experiência funciona no navegador do celular, sem instalar aplicativos.</p></div><div className="reliability-grid"><div><WifiOff size={25}/><h3>Scout sem sinal</h3><p>Os fluxos de scout compatíveis guardam registros no aparelho para sincronizar depois. A coleta de carga por link precisa de conexão.</p></div><div><LockKeyhole size={25}/><h3>Acesso por clube</h3><p>Permissões por categoria e registros de carga com histórico de correções. Cada atleta responde somente ao próprio formulário.</p></div></div></section>
-      <section className="signup site-wrap" id="comecar"><div><p className="kicker">SCOUTHOUSE</p><h2>Prepare sua comissão para a próxima sessão.</h2><p>Crie a conta, cadastre o clube, escolha as categorias e convide sua equipe.</p></div><div className="signup-actions"><a className="btn btn-dark" href={SIGNUP}>Criar conta</a><a className="btn btn-outline" href={APP}>Já tenho conta</a></div></section>
-    </main>
-    <footer className="footer"><div><a className="site-logo" href="#inicio"><span className="site-mark">S</span><span>SCOUTHOUSE</span></a><p>Scout, treinamento e desempenho de atletas de base.</p></div><div className="footer-links"><a href={APP}>Entrar</a><a href={SIGNUP}>Criar conta</a><a href="/?pagina=termos">Termos de Uso</a><a href="/?pagina=privacidade">Política de Privacidade</a></div><p className="copyright">© 2026 ScoutHouse. Todos os direitos reservados.</p></footer>
-  </div>
+ useEffect(()=>{const previous=document.title;document.title='ScoutHouse — Scout ao vivo, controle de carga e relatório pós-jogo';return()=>{document.title=previous}},[])
+ return <div className="site">
+  <a className="site-skip" href="#inicio">Pular para o conteúdo</a>
+  <header className="site-header">
+   <Brand/>
+   <nav aria-label="Seções da página">{NAV.map(([href,label])=><a key={href} href={href}>{label}</a>)}</nav>
+   <div className="site-header-right"><a className="site-login" href={APP}>Entrar</a><a className="btn btn-accent small" href={SIGNUP}>Criar conta <ArrowUpRight size={15}/></a></div>
+  </header>
+  <main id="inicio">
+   <section className="hero" aria-label="ScoutHouse para comissões técnicas">
+    <div className="hero-text"><p className="site-eyebrow"><span className="accent-square"/> PARA COMISSÕES TÉCNICAS · FUTEBOL</p>
+     <h1><span>O jogo</span><span>termina.</span><span>O dado fica<i>.</i></span></h1>
+     <p className="hero-sub">Scout ao vivo, controle da carga de treino e relatório pós-jogo. Da base ao profissional, reúna os registros da comissão em um só lugar.</p>
+     <div className="hero-actions"><a className="btn btn-accent" href="#scout-demo">Testar scout ao vivo <ArrowDown size={17}/></a><a className="hero-link" href={SIGNUP}>Criar minha conta <ArrowUpRight size={16}/></a></div>
+     <p className="hero-micro"><Smartphone size={16}/> Acesse pelo navegador. Explore as demonstrações sem cadastro.</p>
+    </div>
+    <div className="hero-visual"><ScoutDemo/></div>
+   </section>
+   <nav className="capability-bar" aria-label="Explore os recursos"><a href="#scout-demo"><span>01 / CAMPO</span><strong>Scout ao vivo <ArrowUpRight size={14}/></strong></a><a href="#demo"><span>02 / SEMANA</span><strong>Controle de carga <ArrowUpRight size={14}/></strong></a><a href="#relatorio"><span>03 / PÓS-JOGO</span><strong>Relatório automatizado <ArrowUpRight size={14}/></strong></a></nav>
+   <section className="site-section pain" id="sobre">
+    <div className="section-heading"><div><p className="site-eyebrow"><span className="accent-square"/> O PROBLEMA DA COMISSÃO</p><h2>O apito final não deveria ser o início de outra jornada de trabalho.</h2></div><p>Se o scout, as respostas dos atletas e o relatório estão separados, a análise depende de juntar tudo depois. O ScoutHouse organiza o trabalho desde o primeiro registro.</p></div>
+    <div className="pain-list"><div className="pain-labels"><span>ROTINA FRAGMENTADA</span><span>COM SCOUTHOUSE</span></div>
+     {PAIN.map(({index,problem,answer,icon:Icon})=><article className="pain-row" key={index}><div><b>{index}</b><h3>{problem}</h3></div><ArrowRight className="pain-arrow" size={24}/><div><Icon size={21}/><p>{answer}</p></div></article>)}
+    </div>
+   </section>
+   <section className="site-section product-section" id="recursos">
+    <div className="section-heading"><div><p className="site-eyebrow"><span className="accent-square"/> POR DENTRO DO SCOUTHOUSE</p><h2>Preparação. Campo. Análise.</h2></div><p>Uma rotina por categoria, com o elenco, o calendário e os registros que a comissão realmente coletou.</p></div>
+    <article className="product-feature feature-planning">
+     <div className="product-copy"><span className="product-index">01 / ANTES DO JOGO</span><h3>Abra a semana sabendo o que vem a seguir.</h3><p>O centro de operações mostra os compromissos, os atletas e o último evento com scout. Planeje o microciclo e acesse carga e avaliações no mesmo espaço.</p><ul><li><CalendarDays size={17}/> Calendário MD por categoria</li><li><ClipboardCheck size={17}/> Elenco, avaliações e histórico</li><li><Activity size={17}/> PSE e controle de carga</li></ul></div>
+     <figure className="product-figure"><div className="product-image-wrap"><img src="/produto/centro-operacoes.webp" alt="Tela real do ScoutHouse com próximo jogo, microciclo da categoria e contexto do elenco" width={1280} height={1195} loading="lazy" decoding="async"/></div><figcaption>Centro de operações · captura do ambiente de teste, dados fictícios.</figcaption></figure>
+    </article>
+    <div className="product-pair">
+     <article className="product-feature feature-live" id="celular"><div className="product-copy"><span className="product-index">02 / DURANTE O JOGO</span><h3>Escolha a camisa. Registre o lance.</h3><p>Registre ações, escale atletas, distribua setores entre observadores e corrija um lançamento quando necessário.</p><a href="#scout-demo" className="section-link">Experimentar o scout <ArrowUpRight size={17}/></a></div><figure className="product-figure product-phone"><div className="product-image-wrap"><img src="/produto/scout-ao-vivo.webp" alt="ScoutHouse no celular: placar, cronômetro, camisas e botões de ação na interface de registro rápido" width={390} height={844} loading="lazy" decoding="async"/></div><figcaption>Registro rápido em celular simulado · dados fictícios.</figcaption></figure></article>
+     <article className="product-feature feature-report" id="relatorio"><div className="product-copy"><span className="product-index">03 / DEPOIS DO JOGO</span><h3>Entregue números que podem ser conferidos.</h3><p>Após o encerramento confirmado, consulte estatísticas coletivas e individuais, minutagem, destaques e pontos de atenção com critérios explícitos. Salve em PDF ou exporte CSV.</p><ul><li><Check size={17}/> Gol contado uma vez na finalização</li><li><Check size={17}/> Lances anulados ou em revisão não entram no total</li></ul></div><figure className="product-figure report-figure"><div className="product-image-wrap"><img src="/produto/relatorio-pos-jogo.webp" alt="Página real de relatório pós-jogo em PDF gerado pelo ScoutHouse, mostrando placar, números coletivos e indicação de revisão" width={1200} height={849} loading="lazy" decoding="async"/></div><figcaption>PDF gerado em ensaio fictício, com aviso de revisão testado propositalmente.</figcaption></figure></article>
+    </div>
+   </section>
+   <LoadDemo/>
+   <section className="site-section workflow" id="como-funciona">
+    <div className="section-heading"><div><p className="site-eyebrow"><span className="accent-square"/> COMECE POR UMA CATEGORIA</p><h2>Da primeira sessão à entrega.</h2></div><p>Você não precisa substituir toda a rotina de uma vez. Comece pelo elenco e pelo calendário da equipe que acompanha.</p></div>
+    <div className="workflow-steps">{[
+     ['01','Organize','Crie o clube, escolha a categoria e cadastre a relação de atletas.'],
+     ['02','Registre','Convide a comissão, abra a partida e distribua os setores. No treino, abra a coleta de PSE.'],
+     ['03','Confira','Sincronize os registros, confira as pendências e gere a análise do jogo ou da sessão.'],
+    ].map(([index,title,copy])=><article key={index}><span>{index}</span><h3>{title}</h3><p>{copy}</p></article>)}</div>
+    <div className="trust-row"><article><WifiOff size={23}/><div><h3>Preparado para conexão instável</h3><p>Entre e prepare a partida antes do jogo. A fila local ajuda a preservar ações, mas o aparelho precisa de armazenamento disponível e os observadores devem sincronizar antes de fechar. A coleta PSE por link requer internet.</p></div></article><article><LockKeyhole size={23}/><div><h3>Controle de acesso por clube e categoria</h3><p>A comissão trabalha com permissões de acesso; cada atleta responde ao próprio formulário. Os números apoiam a análise profissional, não substituem a revisão da comissão.</p></div></article></div>
+   </section>
+   <section className="site-section faq-section" id="faq"><div><p className="site-eyebrow"><span className="accent-square"/> PERGUNTAS FREQUENTES</p><h2>Antes de entrar em campo.</h2></div><div className="faq-list">{FAQ.map(([q,a])=><details key={q}><summary>{q}<span aria-hidden="true">+</span></summary><p>{a}</p></details>)}</div></section>
+   <section className="site-section signup" id="comecar"><div><p className="site-eyebrow">SCOUTHOUSE · SUA COMISSÃO</p><h2>Comece pela próxima partida.</h2><p>Crie a conta e organize a primeira categoria. Ou explore a demonstração com dados fictícios antes de decidir.</p></div><div className="signup-actions"><a className="btn btn-dark" href={SIGNUP}>Criar conta <ArrowUpRight size={17}/></a><a className="btn btn-outline" href="#demo">Testar demonstração</a><a className="signup-login" href={APP}>Já tenho conta</a></div></section>
+  </main>
+  <footer className="footer"><div><Brand footer/><p>Scout ao vivo, controle de carga e análise de desempenho.</p></div><div className="footer-links"><a href={APP}>Entrar</a><a href={SIGNUP}>Criar conta</a><a href="/?pagina=termos">Termos de Uso</a><a href="/?pagina=privacidade">Política de Privacidade</a></div><p className="copyright">© {new Date().getFullYear()} ScoutHouse. Todos os direitos reservados.</p></footer>
+ </div>
 }
