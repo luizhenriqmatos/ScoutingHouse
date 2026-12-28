@@ -7,7 +7,7 @@ import type { Athlete, CalendarEvent, CategoryId, SessionRecord } from '../../ty
 import { FINISHING_KEYS, GAME_KEYS, GAME_LABELS } from '../../types'
 import {
   GROUP_ORDER, PHASE_LABEL, PLAYER_ACTIONS, byTacticalOrder, groupOf, primaryPosition, SECTORS, TEAM_ACTIONS, activeEvents, withDerivedReds, actionLabel, clockSeconds, collective, formatClock, isPlayerAction,
-  minuteLabel, minutesPlayed, playerTotals, roundMinutes, sessionTotals, suggestSector,
+  minuteLabel, minutesPlayed, playerTotals, reportCollective, reportPlayerTotals, roundMinutes, sessionTotals, suggestSector,
   type EventKind, type MatchEvent, type Period, type PlayerAction, type Sector, type TeamAction,
 } from '../../lib/match'
 import {
@@ -40,6 +40,7 @@ const POLL_MS = 5000
 
 export function LiveMatch({ teamId, clubName, category, event, athletes, user, readOnly, onClose, onSessions, onPositions }: Props) {
   const [match, setMatch] = useState<MatchRow | null>(null)
+  const [loadedMatchId,setLoadedMatchId]=useState<string|null>(null)
   const [players, setPlayers] = useState<MatchPlayer[]>([])
   const [serverEvents, setServerEvents] = useState<MatchEvent[]>([])
   const [localEvents, setLocalEvents] = useState<MatchEvent[]>([])
@@ -113,6 +114,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
       if (me) setMySessionId(me.sessionId)
       if (bundle.match.status === 'finished' && !busy) setView('summary')
       setServerEvents(bundle.events)
+      if (!busy) setLoadedMatchId(bundle.match.id)
       const serverIds = new Set(bundle.events.map((e) => e.id))
       // recusado pelo servidor não conta como registrado: sai da tela e aparece no aviso de recusados
       const refused = new Set(rejectedItems(current.id).map((r) => r.eventId))
@@ -474,7 +476,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
       const confirmed=await closeMatchAtomically(fresh,sessions,endId,closeSeconds)
       onSessions(confirmed)
       setMatch({...fresh.match,status:'finished',phase:'done',clockRunning:false,clockStartedAt:null,clockBaseSeconds:closeSeconds,atomicCloseVersion:1})
-      setPlayers(fresh.players);setServerEvents(all);setLocalEvents([]);setLocalUndos(new Map())
+      setPlayers(fresh.players);setServerEvents(all);setLoadedMatchId(fresh.match.id);setLocalEvents([]);setLocalUndos(new Map())
       setView('summary');setToast('Jogo e sessões confirmados pelo servidor.')
       await refresh()
     } catch (err) {
@@ -509,6 +511,11 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   }
   if (!match) {
     return <div className="live-shell"><div className="live-loading">Abrindo o jogo…</div></div>
+  }
+  // A row saying finished does not prove its paginated events have loaded yet.
+  // Never render or copy a false 0×0 report while the first bundle is pending.
+  if (match.status==='finished' && loadedMatchId!==match.id) {
+    return <div className="live-shell"><div className="live-loading" role="status">{online?'Carregando registros oficiais…':'Não foi possível carregar os registros oficiais. Confira a conexão.'}</div><button className="secondary-button" type="button" onClick={()=>void refresh()}>Tentar novamente</button><button className="secondary-button" type="button" onClick={onClose}>Voltar</button></div>
   }
 
   const scoreFor = team.goalsFor
@@ -734,15 +741,19 @@ const emptyGame = () => Object.fromEntries(GAME_KEYS.map((k) => [k, 0])) as Sess
 
 /* ---------- relação ---------- */
 /* ---------- resumo ---------- */
+// Preserve exclusive event buttons, but display the same official inclusive metrics as scout_sessions.
+const REPORT_ACTIONS = PLAYER_ACTIONS.map((a) => a.kind === 'shot' ? { ...a, label: 'Finalizações (total)', short: 'Fin.' } :
+  a.kind === 'shot_on_target' ? { ...a, label: 'No gol (inclui gols)', short: 'No gol' } : a)
 function MatchSummary({ match, players, events, clubName, finished, currentSeconds, onCopy, onBack }: { match: MatchRow; players: MatchPlayer[]; events: MatchEvent[]; clubName: string; finished: boolean; currentSeconds:number; onCopy:()=>void; onBack: () => void }) {
   const live = match.phase === 'first' || match.phase === 'second' ? { period: match.period, seconds: currentSeconds } : undefined
   const minutes = minutesPlayed(players, events, live)
-  const first = collective(events, 1)
-  const second = collective(events, 2)
-  const total = collective(events)
-  const byPlayer = playerTotals(events)
+  const first = reportCollective(events, 1)
+  const second = reportCollective(events, 2)
+  const total = reportCollective(events)
+  const byPlayer = reportPlayerTotals(events)
   const rows = players.filter((p) => (minutes.get(p.athleteId) ?? 0) > 0 || byPlayer.has(p.athleteId)).sort(byTacticalOrder)
-  const warnings = rows.flatMap((p) => sessionTotals(byPlayer.get(p.athleteId) ?? emptyGame()).warnings.map((w) => `${p.athleteName}: ${w}`))
+  const rawByPlayer = playerTotals(events)
+  const warnings = rows.flatMap((p) => sessionTotals(rawByPlayer.get(p.athleteId) ?? emptyGame()).warnings.map((w) => `${p.athleteName}: ${w}`))
   const lines: Array<[string, (c: ReturnType<typeof collective>) => number]> = [
     ...GAME_KEYS.map((k) => [GAME_LABELS[k], (c: ReturnType<typeof collective>) => c[k]] as [string, (c: ReturnType<typeof collective>) => number]),
     ['Escanteios a favor', (c) => c.cornersFor], ['Escanteios contra', (c) => c.cornersAgainst], ['Gols sofridos', (c) => c.goalsAgainst],
@@ -751,17 +762,18 @@ function MatchSummary({ match, players, events, clubName, finished, currentSecon
   return (
     <section className="summary">
       <div className="lineup-head"><div><strong>{finished ? 'Resumo do jogo' : 'Resumo parcial'}</strong><small>{clubName || 'Nós'} {total.goalsFor} × {total.goalsAgainst} {match.opponent}</small></div><button className="secondary-button compact" onClick={onBack} type="button">{finished ? 'Fechar' : 'Voltar ao jogo'}</button></div>
-      <div className="quick-summary-overview"><div><small>Placar</small><strong>{total.goalsFor} × {total.goalsAgainst}</strong></div><div><small>Passes certos</small><strong>{total.accuratePasses}</strong></div><div><small>No gol</small><strong>{total.shotsOnTarget}</strong></div></div>
+      <div className="quick-summary-overview"><div><small>Placar</small><strong>{total.goalsFor} × {total.goalsAgainst}</strong></div><div><small>Passes certos</small><strong>{total.accuratePasses}</strong></div><div><small>No gol (inclui gols)</small><strong>{total.shotsOnTarget}</strong></div></div>
       <button className="secondary-button" type="button" onClick={onCopy}><Copy size={16}/> Copiar relatório {finished?'do jogo':'parcial'}</button>
       {finished && (match.atomicCloseVersion===1?<p className="live-note ok"><Check size={14}/> Fechamento e sessões confirmados no servidor. Registros em revisão não entram nos números oficiais.</p>:<p className="live-note warn">Fechamento anterior: confira se as sessões aparecem no desempenho do evento antes de usar o relatório.</p>)}
       {warnings.length > 0 && <div className="live-note warn"><AlertTriangle size={14} /><div><strong>Conferir o registro (não bloqueia):</strong>{warnings.map((w) => <span key={w}>{w}</span>)}<small>Os números foram salvos como registrados; o sistema não completa o que faltou. Se faltou marcar a finalização, corrija a sessão do atleta em Números. Enquanto isso, o aproveitamento dele neste jogo fica sem valor.</small></div></div>}
+      <p className="live-note">Finalizações no alvo incluem os gols. O total reúne finalizações para fora e no alvo, contando cada gol uma única vez.</p>
       <h4>Coletivo</h4>
       <div className="table-wrap"><table className="perf-table summary-table"><thead><tr><th>Ação</th><th>1ºT</th><th>2ºT</th><th>Total</th></tr></thead><tbody>
         {lines.map(([label, get]) => <tr key={label}><td>{label}</td><td>{get(first)}</td><td>{get(second)}</td><td><strong>{get(total)}</strong></td></tr>)}
       </tbody></table></div>
       <h4>Por atleta</h4>
-      <div className="table-wrap"><table className="perf-table summary-table"><thead><tr><th>Atleta</th><th>Min</th>{PLAYER_ACTIONS.map((a) => <th key={a.kind} title={a.label}>{a.short}</th>)}</tr></thead><tbody>
-        {rows.map((p) => { const t = byPlayer.get(p.athleteId); return <tr key={p.athleteId}><td><strong>{p.number ? `${p.number} · ` : ''}{p.athleteName}</strong></td><td>{roundMinutes(minutes.get(p.athleteId) ?? 0)}'</td>{PLAYER_ACTIONS.map((a) => <td key={a.kind}>{t ? t[a.metric] : 0}</td>)}</tr> })}
+      <div className="table-wrap"><table className="perf-table summary-table"><thead><tr><th>Atleta</th><th>Min</th>{REPORT_ACTIONS.map((a) => <th key={a.kind} title={a.label}>{a.short}</th>)}</tr></thead><tbody>
+        {rows.map((p) => { const t = byPlayer.get(p.athleteId); return <tr key={p.athleteId}><td><strong>{p.number ? `${p.number} · ` : ''}{p.athleteName}</strong></td><td>{roundMinutes(minutes.get(p.athleteId) ?? 0)}'</td>{REPORT_ACTIONS.map((a) => <td key={a.kind}>{t ? t[a.metric] : 0}</td>)}</tr> })}
       </tbody></table></div>
       <h4>Lance a lance</h4>
       <ol className="timeline">{timeline.map((e) => <li key={e.id}><span>{minuteLabel(e.period, e.clockSeconds)}</span><strong>{actionLabel(e.kind)}</strong><small>{e.athleteId ? players.find((p) => p.athleteId === e.athleteId)?.athleteName ?? '' : 'Time'}{e.createdByName ? ` · por ${e.createdByName}` : ''}</small></li>)}</ol>
@@ -832,7 +844,7 @@ function StatsTable({ events }: { events: MatchEvent[] }) {
   const total = collective(events)
   type C = ReturnType<typeof collective>
   const lines: Array<[string, (c: C) => number]> = [
-    ...PLAYER_ACTIONS.map((a) => [a.label, (c: C) => c[a.metric]] as [string, (c: C) => number]),
+    ...PLAYER_ACTIONS.map((a) => [a.kind === 'shot_on_target' ? 'Finalização no gol (sem gol)' : a.label, (c: C) => c[a.metric]] as [string, (c: C) => number]),
     ['Escanteio a favor', (c) => c.cornersFor], ['Escanteio contra', (c) => c.cornersAgainst], ['Gol sofrido', (c) => c.goalsAgainst],
   ]
   return (
@@ -844,24 +856,24 @@ function StatsTable({ events }: { events: MatchEvent[] }) {
 
 /* ---------- relatório em texto ---------- */
 function reportText(match: MatchRow, players: MatchPlayer[], events: MatchEvent[], clubName: string, date: string) {
-  const total = collective(events)
-  const first = collective(events, 1)
-  const second = collective(events, 2)
+  const total = reportCollective(events)
+  const first = reportCollective(events, 1)
+  const second = reportCollective(events, 2)
   const minutes = minutesPlayed(players, events)
-  const byPlayer = playerTotals(events)
+  const byPlayer = reportPlayerTotals(events)
   const [y, m, d] = date.split('-')
   const lines = [
     `${clubName || 'Nós'} ${total.goalsFor} × ${total.goalsAgainst} ${match.opponent || 'Adversário'} · ${d}/${m}/${y}`,
     '',
     'COLETIVO (1ºT / 2ºT / Total)',
-    ...PLAYER_ACTIONS.map((a) => `${a.label}: ${first[a.metric]} / ${second[a.metric]} / ${total[a.metric]}`),
+    ...REPORT_ACTIONS.map((a) => `${a.label}: ${first[a.metric]} / ${second[a.metric]} / ${total[a.metric]}`),
     `Escanteio a favor: ${first.cornersFor} / ${second.cornersFor} / ${total.cornersFor}`,
     `Escanteio contra: ${first.cornersAgainst} / ${second.cornersAgainst} / ${total.cornersAgainst}`,
     '',
     'POR ATLETA',
     ...[...players].sort(byTacticalOrder).filter((p) => (minutes.get(p.athleteId) ?? 0) > 0 || byPlayer.has(p.athleteId)).map((p) => {
       const t = byPlayer.get(p.athleteId)
-      const parts = PLAYER_ACTIONS.filter((a) => (t?.[a.metric] ?? 0) > 0).map((a) => `${a.label} ${t?.[a.metric]}`)
+      const parts = REPORT_ACTIONS.filter((a) => (t?.[a.metric] ?? 0) > 0).map((a) => `${a.label} ${t?.[a.metric]}`)
       return `${p.number ? `${p.number} ` : ''}${p.athleteName} (${primaryPosition(p.positions) ?? '—'}, ${roundMinutes(minutes.get(p.athleteId) ?? 0)}'): ${parts.join(', ') || 'sem ações'}`
     }),
   ]

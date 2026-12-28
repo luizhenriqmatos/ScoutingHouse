@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  clockSeconds, collective, formatClock, minuteLabel, minutesPlayed, onFieldFromEvents, withDerivedReds, playerTotals, sessionTotals, suggestSector,
+  clockSeconds, collective, formatClock, minuteLabel, minutesPlayed, onFieldFromEvents, withDerivedReds, playerTotals, reportCollective, reportPlayerTotals, sessionTotals, suggestSector,
   type EventKind, type MatchEvent, type Period,
 } from './match.ts'
 
@@ -206,4 +206,17 @@ test('lances em revisão e duplicatas não entram no placar nem na minutagem ofi
   assert.equal(collective(data).goalsFor,1)
   assert.equal(playerTotals(data).get('A')?.accuratePasses,0)
   assert.equal(mins(minutesPlayed(lineup,data),'A'),70)
+})
+
+
+test('resumo e relatório usam finalizações inclusivas sem mudar botões exclusivos', () => {
+  const events = [ev('shot_on_target', 1, 1, 'A'), ev('goal', 1, 2, 'A'), ev('pass_ok', 1, 3, 'B'),
+    ev('shot', 2, 5, 'A'), ev('shot_on_target', 2, 6, 'A', { status: 'revisao' })]
+  assert.equal(collective(events).shotsOnTarget, 1)
+  assert.equal(reportCollective(events, 1).shotsOnTarget, 2)
+  assert.equal(reportCollective(events, 2).shotsOnTarget, 0)
+  assert.equal(reportCollective(events).shots, 3)
+  assert.equal(reportCollective(events).goalsFor, 1)
+  assert.equal(reportCollective(events).accuratePasses, 1)
+  assert.deepEqual(reportPlayerTotals(events).get('A'), sessionTotals(playerTotals(events).get('A')!).totals)
 })

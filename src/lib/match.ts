@@ -352,6 +352,16 @@ export function sessionTotals(raw: PlayerTotals): { totals: PlayerTotals; adjust
   return { totals, adjusted: false, warnings: [] }
 }
 
+/** Relatórios e sessões usam finalizações inclusivas. Os contadores dos botões continuam exclusivos. */
+export function reportCollective(events: MatchEvent[], period?: Period): CollectiveTotals {
+  const raw = collective(events, period)
+  return { ...raw, ...sessionTotals(raw).totals }
+}
+
+export function reportPlayerTotals(events: MatchEvent[], period?: Period): Map<string, PlayerTotals> {
+  return new Map([...playerTotals(events, period)].map(([id, raw]) => [id, sessionTotals(raw).totals]))
+}
+
 /* ---------- setor do observador (D-L) ---------- */
 
 /** Quem cobre cada setor neste jogo. Um setor tem no máximo um dono; ALL (Todos) não é dono de nada. */

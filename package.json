@@ -5,14 +5,16 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
-    "build": "tsc -b && vite build",
+    "build": "node scripts/check-deploy-env.mjs && tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "test": "node --test \"src/**/*.test.ts\"",
     "test:load:sql": "node tests/load_sql.mjs",
     "test:load:browser": "node tests/load_browser.mjs",
     "test:site:browser": "node tests/site_demo_browser.mjs",
     "test:live:browser": "node tests/live_quick_browser.mjs",
-    "test:live:sql": "node tests/live_close_sql.mjs"
+    "test:live:sql": "node tests/live_close_sql.mjs",
+    "test:ops": "node --test tests/deploy_env.test.mjs",
+    "test:preflight": "node tests/preflight_sql.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

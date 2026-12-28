@@ -19,7 +19,7 @@ const user={id:USER,aud:'authenticated',role:'authenticated',email:'teste@exampl
 const jwt=Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:USER,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated'})).toString('base64url')+'.test'
 const session={access_token:jwt,refresh_token:'test',token_type:'bearer',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,user}
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking',...(process.env.SCOUT_SERVERLESS_CHROME==='1'?['--single-process','--no-zygote']:[])]})
-let offline=false, closeAttempts=0, savedSessions=[]
+let offline=false, closeAttempts=0, savedSessions=[], delayClosedBundle=false
 try{
  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:1})
  await ctx.addInitScript(({session,user})=>{localStorage.setItem('sb-127-auth-token',JSON.stringify(session));localStorage.setItem('scouthouse_legal_'+user.id,'999')},{session,user})
@@ -59,6 +59,7 @@ try{
   if(tbl==='match_events'){
    if(method==='POST'){const rows=route.request().postDataJSON();for(const row of rows){assert.ok(row.created_by===USER);assert.ok(row.athlete_id!=='a0');if(!events.some(e=>e.id===row.id))events.push({...row,deleted_at:null})}return route.fulfill({status:201,headers:hdr,body:''})}
    if(method==='PATCH'){const id=u.searchParams.get('id')?.slice(3);const row=events.find(e=>e.id===id);assert.ok(row&&row.created_by===USER);Object.assign(row,route.request().postDataJSON());return route.fulfill({status:204,headers:hdr,body:''})}
+   if(delayClosedBundle) await new Promise(resolve=>setTimeout(resolve,1400))
    return answer(events)
   }
   if(tbl==='matches'){if(method==='PATCH'){Object.assign(m,route.request().postDataJSON());return route.fulfill({status:204,headers:hdr,body:''})}return method==='GET'?answer(m):route.fulfill({status:201,headers:hdr,body:''})}
@@ -120,6 +121,9 @@ try{
  await page.getByRole('button',{name:'Resumo',exact:true}).click()
  await page.getByText('Resumo parcial',{exact:true}).waitFor()
  assert.ok(await page.getByRole('button',{name:'Copiar relatório parcial'}).isVisible())
+ assert.equal(await page.locator('.quick-summary-overview > div').filter({hasText:'No gol (inclui gols)'}).locator('strong').textContent(),'2')
+ assert.ok(await page.locator('.quick-summary-overview').getByText('No gol (inclui gols)',{exact:true}).isVisible())
+ assert.equal(await page.getByRole('row',{name:/Finalizações no gol/}).getByRole('cell').last().textContent(),'2')
  if(process.env.SCOUT_SCREENSHOT_DIR)await page.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'quick-summary.png')})
  assert.equal(events.filter(e=>e.created_by===OTHER&&!e.deleted_at).length,1)
  assert.ok(events.some(e=>e.kind==='pass_bad'&&e.deleted_at))
@@ -137,6 +141,19 @@ try{
  events.push({id:'late-action',match_id:MATCH,team_id:TEAM,kind:'pass_bad',athlete_id:'a0',period:1,clock_seconds:500,created_by:OTHER,created_by_name:'Observador Defesa',created_at:new Date().toISOString(),deleted_at:null,status:'revisao'})
  await page.getByText('Registros aguardando revisão',{exact:true}).waitFor({timeout:15000})
  assert.equal(savedSessions.find(s=>s.athlete_id==='a0').wrong_passes,0)
+ delayClosedBundle=true
+ await page.reload()
+ await page.getByRole('button',{name:/Clube Demo/}).click({timeout:15000})
+ await page.getByRole('button',{name:/Sub-17/}).click({timeout:15000})
+ await page.getByRole('button',{name:/Calendário MD|Agenda/}).click({timeout:15000})
+ await page.getByRole('button',{name:'Abrir Jogo ao vivo'}).click({timeout:15000})
+ await page.getByLabel('Nome do operador').fill('Comissão Demo')
+ await page.getByRole('button',{name:'Iniciar scout',exact:true}).click()
+ await page.getByText('Carregando registros oficiais…',{exact:true}).waitFor({timeout:10000})
+ assert.equal(await page.locator('.quick-summary-overview').count(),0)
+ await page.getByText('Fechamento e sessões confirmados no servidor.',{exact:false}).waitFor({timeout:15000})
+ assert.equal(await page.locator('.quick-summary-overview > div').filter({hasText:'No gol (inclui gols)'}).locator('strong').textContent(),'2')
+ assert.ok(await page.getByLabel(/Placar: Clube Demo 1 a 0/).isVisible())
  assert.deepEqual(errors,[])
  console.log('LIVE QUICK OK: entrada pelo calendário, titular escolhido, setor bloqueado, ações e placar, desfazer específico, painel completo, fila offline/reconexão, resumo parcial, snapshot obsoleto recusado, fechamento confirmado e lance tardio em revisão.')
 }finally{await browser.close();rmSync(dist,{recursive:true,force:true})}

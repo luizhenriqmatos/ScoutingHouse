@@ -51,5 +51,38 @@ try{
  await role('authenticated',A);await assert.rejects(()=>add(6,'period_end',null,A),/revisão/);pass('fim de período tardio não altera espelhos')
  await role('authenticated',B);await assert.rejects(()=>q("update match_events set deleted_at=now() where id=$1",[eid(4)]),/revisão/);pass('desfazer tardio não altera relatório oficial')
  await assert.rejects(()=>q("update matches set status='live' where id=$1",[M]),/protegido/);pass('cliente antigo não reabre jogo encerrado')
+ // Rehearsal on a second fictitious match: two 45-minute periods, a replacement and a dismissal.
+ await role('postgres',A)
+ const M2='cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+ await q("insert into calendar_events(team_id,id,category,type,title,date,inicio_previsto) values($1,'e2','Sub-17','Jogo','Ensaio fictício','2026-12-28','2026-12-28T15:00:00Z')",[T])
+ await q("insert into matches(id,team_id,category,calendar_event_id,match_date,status,phase,period,clock_base_seconds,commander_user_id,commander_name) values($1,$2,'Sub-17','e2','2026-12-28','live','second',2,2700,$3,'A')",[M2,T,A])
+ await q("insert into match_players(match_id,team_id,athlete_id,athlete_name,sector,starter,on_field) values($1,$2,'a','Atleta A','ATA',true,false),($1,$2,'b','Atleta B','MEI',true,false),($1,$2,'c','Reserva C','ATA',false,true),($1,$2,'d','Reserva D','DEF',false,false)",[M2,T])
+ const act=async(n,kind,athlete,period,seconds,user=A)=>q("insert into match_events(id,match_id,team_id,kind,athlete_id,period,clock_seconds,created_by) values($1,$2,$3,$4,$5,$6,$7,$8)",[eid(n),M2,T,kind,athlete,period,seconds,user])
+ await role('authenticated',A)
+ await act(101,'period_start',null,1,0);await act(102,'cartao_amarelo','b',1,600)
+ await act(103,'sub_out','a',1,1800);await act(104,'sub_in','c',1,1800)
+ await act(105,'period_end',null,1,2700);await act(106,'period_start',null,2,0)
+ if(process.env.SCOUT_SCHEMA_SQL) {
+  await role('authenticated',B);await assert.rejects(()=>act(107,'cartao_amarelo','c',2,300,B),/Só o comando/);pass('observador não registra cartão')
+  await assert.rejects(()=>act(108,'sub_out','c',2,300,B),/Só o comando/);pass('observador não registra substituição')
+  await role('authenticated',A)
+ }
+ await act(109,'cartao_amarelo','b',2,1200)
+ if(process.env.SCOUT_SCHEMA_SQL) {
+  const reds=await q("select count(*)::int n from match_events where match_id=$1 and athlete_id='b' and kind='cartao_vermelho_2o_amarelo' and deleted_at is null",[M2])
+  assert.equal(reds[0].n,1);pass('segundo amarelo gera exatamente uma expulsão')
+  await assert.rejects(()=>act(110,'pass_ok','b',2,1800),/Atleta já expulso/);pass('lance após expulsão recusado')
+ }
+ await act(111,'goal','c',2,1800)
+ const snap2=(await q('select public.scout_close_snapshot($1) s',[M2]))[0].s
+ const expected2=[row('a',{minutes_played:30}),row('b',{minutes_played:65}),row('c',{minutes_played:60,goals:1,shots:1,shots_on_target:1})]
+ const close2=async(rows)=>(await q('select public.scout_close_match($1,$2::jsonb,$3::jsonb,$4,2700) r',[M2,JSON.stringify(snap2),JSON.stringify(rows),eid(199)]))[0].r
+ await assert.rejects(()=>close2(expected2.slice(0,2)),/Sessões incompletas/);pass('reserva que entrou não pode ser omitido')
+ const closed2=await close2(expected2)
+ const actual=closed2.sessions.map(s=>[s.athlete_id,s.minutes_played,s.goals])
+ assert.deepEqual(actual,[['a',30,0],['b',65,0],['c',60,1]]);pass('minutagem 30/65/60 verificada em dois tempos; reserva não utilizado ausente')
+ await assert.rejects(()=>act(112,'sub_in','d',2,2500),/revisão/);pass('substituição tardia bloqueada')
+ const retry2=await close2(expected2);assert.deepEqual(retry2.sessions,closed2.sessions);pass('retry após perda de resposta preserva sessões do ensaio')
  console.log(count+' cenários de fechamento SQL aprovados')
 }catch(e){console.error(String(e),e.where||'',e.detail||'');process.exitCode=1}finally{await db.close()}
+
