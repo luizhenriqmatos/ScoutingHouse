@@ -19,7 +19,7 @@ const user={id:USER,aud:'authenticated',role:'authenticated',email:'teste@exampl
 const jwt=Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:USER,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated'})).toString('base64url')+'.test'
 const session={access_token:jwt,refresh_token:'test',token_type:'bearer',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,user}
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking',...(process.env.SCOUT_SERVERLESS_CHROME==='1'?['--single-process','--no-zygote']:[])]})
-let offline=false, closeAttempts=0, savedSessions=[], delayClosedBundle=false, loseResponseOnce=false, skipUndoOnce=false, observerConfirmed=true
+let offline=false, closeAttempts=0, savedSessions=[], delayClosedBundle=false, loseResponseOnce=false, skipUndoOnce=false, observerConfirmed=true, reportFailOnce=false
 try{
  const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:1,serviceWorkers:'block'})
  await ctx.addInitScript(({session,user})=>{localStorage.setItem('sb-127-auth-token',JSON.stringify(session));localStorage.setItem('scouthouse_legal_'+user.id,'999')},{session,user})
@@ -42,7 +42,7 @@ try{
    if(rpc==='my_clubs')return answer([{team_id:TEAM,name:'Clube Demo',role:'admin',athletes:12,sessions:0,evaluations:0,categorias:null}])
    if(rpc==='can_create_club')return answer(true)
    if(rpc==='server_now')return answer(new Date().toISOString())
-   if(rpc==='scout_close_snapshot')return answer({match:m,players,events})
+   if(rpc==='scout_close_snapshot'){if(reportFailOnce){reportFailOnce=false;return answer({message:'Servidor indisponível para relatório'},503)}return answer({match:m,players,events})}
    if(rpc==='scout_close_match'){
      closeAttempts++;
      if(closeAttempts===1)return answer({code:'P0001',message:'SNAPSHOT_CHANGED: chegaram registros; atualize e tente novamente.'},400)
@@ -146,6 +146,7 @@ try{
  await page.getByRole('button',{name:'Resumo',exact:true}).click()
  await page.getByText('Resumo parcial',{exact:true}).waitFor()
  assert.ok(await page.getByRole('button',{name:'Copiar relatório parcial'}).isVisible())
+ assert.equal(await page.getByRole('button',{name:'Abrir relatório pós-jogo'}).count(),0)
  assert.equal(await page.locator('.quick-summary-overview > div').filter({hasText:'No gol (inclui gols)'}).locator('strong').textContent(),'2')
  assert.ok(await page.locator('.quick-summary-overview').getByText('No gol (inclui gols)',{exact:true}).isVisible())
  assert.equal(await page.getByRole('row',{name:/Finalizações no gol/}).getByRole('cell').last().textContent(),'2')
@@ -168,6 +169,10 @@ try{
  await page.getByText('Fechamento e sessões confirmados no servidor.',{exact:false}).waitFor()
  assert.equal(savedSessions.length,11)
  assert.equal(new Set(savedSessions.map(s=>s.id)).size,11)
+ const automatic=page.getByRole('dialog',{name:'Relatório pós-jogo'})
+ await automatic.getByRole('heading',{name:'Relatório de jogo',exact:true}).waitFor()
+ assert.ok(await automatic.getByText('Para conferência da comissão',{exact:true}).isVisible())
+ await automatic.getByRole('button',{name:'Fechar relatório pós-jogo'}).click()
  events.push({id:'late-action',match_id:MATCH,team_id:TEAM,kind:'pass_bad',athlete_id:'a0',period:1,clock_seconds:500,created_by:OTHER,created_by_name:'Observador Defesa',created_at:new Date().toISOString(),deleted_at:null,status:'revisao'})
  await page.getByText('Registros aguardando revisão',{exact:true}).waitFor({timeout:15000})
  assert.equal(savedSessions.find(s=>s.athlete_id==='a0').wrong_passes,0)
@@ -184,6 +189,39 @@ try{
  await page.getByText('Fechamento e sessões confirmados no servidor.',{exact:false}).waitFor({timeout:15000})
  assert.equal(await page.locator('.quick-summary-overview > div').filter({hasText:'No gol (inclui gols)'}).locator('strong').textContent(),'2')
  assert.ok(await page.getByLabel(/Placar: Clube Demo 1 a 0/).isVisible())
+ // Post-match output uses the atomic server snapshot, not the local overlay.
+ reportFailOnce=true
+ await page.getByRole('button',{name:'Abrir relatório pós-jogo'}).click()
+ const report=page.getByRole('dialog',{name:'Relatório pós-jogo'})
+ await report.getByText('Relatório não emitido',{exact:true}).waitFor()
+ assert.equal(await report.getByRole('button',{name:'Imprimir / salvar PDF'}).count(),0)
+ await report.getByRole('button',{name:'Tentar obter relatório'}).click()
+ await report.getByRole('heading',{name:'Relatório de jogo',exact:true}).waitFor()
+ assert.ok(await report.getByText('Revisão pendente',{exact:true}).isVisible())
+ const kpis=report.locator('.postmatch-kpis')
+ assert.equal(await kpis.locator('div').filter({hasText:'Passes tentados'}).locator('strong').textContent(),'4')
+ assert.equal(await kpis.locator('div').filter({hasText:'Aproveitamento'}).locator('strong').textContent(),'100,0%')
+ assert.equal(await kpis.locator('div').filter({hasText:'Finalizações'}).locator('strong').textContent(),'2')
+ assert.equal(await report.locator('.postmatch-individual tbody tr').count(),12)
+ assert.match(await report.locator('.postmatch-individual tbody tr').last().textContent(),/Atleta/)
+ assert.ok(await report.getByText('Não entrou',{exact:true}).isVisible())
+ assert.ok(await report.getByText(/Cobertura não aferida/).first().isVisible())
+ const downloadPromise=page.waitForEvent('download')
+ await report.getByRole('button',{name:'Exportar CSV'}).click()
+ const download=await downloadPromise
+ const csv=readFileSync(await download.path(),'utf8')
+ assert.match(csv,/Atleta L/);assert.match(csv,/Revisão pendente/);assert.match(csv,/Cobertura não aferida/)
+ assert.equal(csv.split('\r\n').length,13)
+ assert.ok(await page.evaluate(()=>{const d=document.querySelector('.postmatch-overlay');return d.scrollWidth<=d.clientWidth+1}))
+ if(process.env.SCOUT_SCREENSHOT_DIR)await page.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'postmatch-mobile.png')})
+ await page.setViewportSize({width:1280,height:960})
+ if(process.env.SCOUT_SCREENSHOT_DIR)await page.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'postmatch-desktop.png')})
+ const pdfPath=join(process.env.SCOUT_SCREENSHOT_DIR||dist,'postmatch-demo.pdf')
+ const pdf=await page.pdf({path:pdfPath,preferCSSPageSize:true,printBackground:true})
+ assert.equal(pdf.subarray(0,4).toString(),'%PDF')
+ if(process.env.SCOUT_SCREENSHOT_DIR){const txt=execFileSync('pdftotext',[pdfPath,'-'],{encoding:'utf8'});for(const token of ['Relatório de jogo','Desempenho individual','Atleta L','Revisão pendente','100,0%'])assert.ok(txt.includes(token),token)}
+ await report.getByRole('button',{name:'Fechar relatório pós-jogo'}).click()
+ assert.equal(await report.count(),0)
  assert.deepEqual(errors,[])
- console.log('LIVE QUICK OK: entrada pelo calendário, titular escolhido, setor bloqueado, ações e placar, desfazer específico, painel completo, fila offline/reabertura/reconexão, resposta perdida, atualização sem efeito rejeitada, confirmação de observador, resumo parcial, snapshot obsoleto recusado, fechamento confirmado e lance tardio em revisão.')
+ console.log('LIVE QUICK OK: entrada pelo calendário, titular escolhido, setor bloqueado, ações e placar, desfazer específico, painel completo, fila offline/reabertura/reconexão, resposta perdida, atualização sem efeito rejeitada, confirmação de observador, resumo parcial, snapshot obsoleto recusado, fechamento confirmado, lance tardio em revisão, relatório de snapshot confirmado, falha e retomada, CSV e PDF.')
 }finally{await browser.close();rmSync(dist,{recursive:true,force:true})}

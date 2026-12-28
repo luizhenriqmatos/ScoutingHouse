@@ -19,6 +19,7 @@ import { downloadBlob } from '../../lib/download'
 import { slotPosition } from '../../lib/formation'
 import { LineupBoard, type LineupPick } from './LineupBoard'
 import { QuickScout } from './QuickScout'
+import { PostMatchReport } from './PostMatchReport'
 import { REMEASURE_MS, applySample, type OffsetSample } from '../../lib/clock'
 
 type Props = {
@@ -79,6 +80,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   const [closing,setClosing] = useState(false)
   const [closeError,setCloseError] = useState('')
   const [view, setView] = useState<'live' | 'lineup' | 'summary'>('live')
+  const [postMatchOpen,setPostMatchOpen]=useState(false)
   const [scoutMode,setScoutMode]=useState<'quick'|'full'>(()=>window.matchMedia('(max-width: 760px)').matches?'quick':'full')
   const [clockToolsOpen,setClockToolsOpen]=useState(false)
   const [sector, setSector] = useState<SectorFilter>(() => {
@@ -332,7 +334,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
 
   async function copyReport() {
     if (!match) return
-    const text = reportText(match, players, events, clubName, event.date)
+    const text = "RESUMO DA TELA — PARA CONFERÊNCIA (não é o relatório pós-jogo verificado)\n" + reportText(match, players, events, clubName, event.date)
     try {
       await navigator.clipboard.writeText(text)
       setToast('Relatório copiado')
@@ -465,7 +467,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
       const closed:MatchRow={...fresh.match,status:'finished',phase:'done',clockRunning:false,clockStartedAt:null,clockBaseSeconds:closeSeconds,atomicCloseVersion:1};matchRef.current=closed;setMatch(closed)
       setPlayers(fresh.players);setServerEvents(all);setLoadedMatchId(fresh.match.id);setLocalEvents([]);setLocalUndos(new Map())
       setView('summary');setToast('Jogo e sessões confirmados pelo servidor.')
-      await refresh()
+      await refresh();setPostMatchOpen(true)
     } catch (err) {
       setCloseError(err instanceof Error?err.message:'Encerramento não confirmado. Atualize antes de tentar novamente.')
       await refresh()
@@ -618,7 +620,11 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
       )}
 
       {view === 'summary' && (
-        <MatchSummary match={match} players={players} events={events} clubName={clubName} currentSeconds={seconds} onCopy={()=>void copyReport()} onBack={match.status === 'finished' ? onClose : () => setView('live')} finished={match.status === 'finished'} />
+        <>
+          {match.status==='finished'&&match.atomicCloseVersion===1&&!readOnly&&<section className="summary"><button className="primary-button" type="button" onClick={()=>setPostMatchOpen(true)}>Abrir relatório pós-jogo</button><p className="live-note">Relatório da comissão: lances confirmados, destaques, tabela individual e PDF. Requer leitura atual do servidor.</p></section>}
+          {postMatchOpen&&<PostMatchReport match={match} clubName={clubName} onClose={()=>setPostMatchOpen(false)}/>}
+          <MatchSummary match={match} players={players} events={events} clubName={clubName} currentSeconds={seconds} onCopy={()=>void copyReport()} onBack={match.status === 'finished' ? onClose : () => setView('live')} finished={match.status === 'finished'} />
+        </>
       )}
 
       {view === 'live' && <>
@@ -774,7 +780,7 @@ function MatchSummary({ match, players, events, clubName, finished, currentSecon
     <section className="summary">
       <div className="lineup-head"><div><strong>{finished ? 'Resumo do jogo' : 'Resumo parcial'}</strong><small>{clubName || 'Nós'} {total.goalsFor} × {total.goalsAgainst} {match.opponent}</small></div><button className="secondary-button compact" onClick={onBack} type="button">{finished ? 'Fechar' : 'Voltar ao jogo'}</button></div>
       <div className="quick-summary-overview"><div><small>Placar</small><strong>{total.goalsFor} × {total.goalsAgainst}</strong></div><div><small>Passes certos</small><strong>{total.accuratePasses}</strong></div><div><small>No gol (inclui gols)</small><strong>{total.shotsOnTarget}</strong></div></div>
-      <button className="secondary-button" type="button" onClick={onCopy}><Copy size={16}/> Copiar relatório {finished?'do jogo':'parcial'}</button>
+      <button className="secondary-button" type="button" onClick={onCopy}><Copy size={16}/> {finished?'Copiar resumo da tela':'Copiar relatório parcial'}</button>
       {finished && (match.atomicCloseVersion===1?<p className="live-note ok"><Check size={14}/> Fechamento e sessões confirmados no servidor. Registros em revisão não entram nos números oficiais.</p>:<p className="live-note warn">Fechamento anterior: confira se as sessões aparecem no desempenho do evento antes de usar o relatório.</p>)}
       {warnings.length > 0 && <div className="live-note warn"><AlertTriangle size={14} /><div><strong>Conferir o registro (não bloqueia):</strong>{warnings.map((w) => <span key={w}>{w}</span>)}<small>Os números foram salvos como registrados; o sistema não completa o que faltou. Se faltou marcar a finalização, corrija a sessão do atleta em Números. Enquanto isso, o aproveitamento dele neste jogo fica sem valor.</small></div></div>}
       <p className="live-note">Finalizações no alvo incluem os gols. O total reúne finalizações para fora e no alvo, contando cada gol uma única vez.</p>
