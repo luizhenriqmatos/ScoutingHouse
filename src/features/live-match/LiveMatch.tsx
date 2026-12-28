@@ -16,6 +16,7 @@ import {
 } from '../../lib/matchSync'
 import { slotPosition } from '../../lib/formation'
 import { LineupBoard, type LineupPick } from './LineupBoard'
+import { QuickScout } from './QuickScout'
 import { REMEASURE_MS, applySample, type OffsetSample } from '../../lib/clock'
 
 type Props = {
@@ -61,6 +62,8 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   const offsetLog = useRef<OffsetSample[]>([])
   const pendingSince = useRef<number | null>(null)
   const [view, setView] = useState<'live' | 'lineup' | 'summary'>('live')
+  const [scoutMode,setScoutMode]=useState<'quick'|'full'>(()=>window.matchMedia('(max-width: 760px)').matches?'quick':'full')
+  const [clockToolsOpen,setClockToolsOpen]=useState(false)
   const [sector, setSector] = useState<SectorFilter>(() => {
     try { return (readMigrated(localStorage, `scouthouse_sector_${event.id}`, [`actionlog_sector_${event.id}`]) as SectorFilter) || 'ALL' } catch { return 'ALL' }
   })
@@ -293,6 +296,9 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
 
   function tap(kind: PlayerAction | TeamAction, athleteId: string | null) {
     if (!canRecord) return
+    // Recheck current field/sector/role at the write boundary, not only in the button.
+    if (isPlayerAction(kind)) { const player=onField.find(p=>p.athleteId===athleteId);if(!player||(sector!=='ALL'&&player.sector!==sector)||lockedBy(player)){setToast('Atleta indisponível para registro neste setor.');return} }
+    else if (!isCommander || athleteId!==null) return
     if (!record(kind, athleteId)) return
     const key = `${athleteId ?? 'team'}:${kind}`
     setFlash(key)
@@ -300,23 +306,20 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
     try { navigator.vibrate?.(12) } catch { /* sem vibração */ }
   }
 
-  function undoMine() {
-    const last = myEvents[myEvents.length - 1]
-    if (!last) return
-    const at = serverIso()
-    if (!safely(() => undoEvent(last.id, at))) return
-    setLocalUndos((m) => new Map(m).set(last.id, at))
-    setToast(`Desfeito: ${actionLabel(last.kind)}${last.athleteId ? ` · ${nameOf(last.athleteId)}` : ''}`)
+  /** Only undo the event actually displayed; never silently undo another observer's action. */
+  function undoSpecific(id:string) {
+    if(!canRecord)return
+    const target=myEvents.find(e=>e.id===id)
+    if(!target||localUndos.has(id))return
+    const at=serverIso()
+    if(!safely(()=>undoEvent(target.id,at)))return
+    setLocalUndos(m=>new Map(m).set(target.id,at))
+    setPending(pendingCount())
+    setToast(`Desfeito: ${actionLabel(target.kind)}${target.athleteId?' · '+nameOf(target.athleteId):''}`)
+    try{navigator.vibrate?.(8)}catch{/* sem vibração */}
   }
-
-  function undoAction(athleteId: string, kind: PlayerAction) {
-    const last = lastMine(athleteId, kind)
-    if (!last) return
-    const at = serverIso()
-    if (!safely(() => undoEvent(last.id, at))) return
-    setLocalUndos((m) => new Map(m).set(last.id, at))
-    try { navigator.vibrate?.(8) } catch { /* sem vibração */ }
-  }
+  function undoMine(){const last=myEvents[myEvents.length-1];if(last)undoSpecific(last.id)}
+  function undoAction(athleteId:string,kind:PlayerAction){const last=lastMine(athleteId,kind);if(last)undoSpecific(last.id)}
 
   async function copyReport() {
     if (!match) return
@@ -450,8 +453,9 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
 
   /* ---------- finalizar ---------- */
   async function finishMatch() {
-    if (!match) return
-    if (!window.confirm('Finalizar o jogo e gerar o scout de cada atleta?')) return
+    if (!match || !isCommander || readOnly || match.status==='finished') return
+    if(!online||storageFull||pendingCount()>0||rejectedItems(match.id).length>0){setToast('Antes de finalizar, sincronize os registros e resolva as recusas deste aparelho.');return}
+    if (!window.confirm('Finalizar o jogo e gerar o scout de cada atleta? Confira se os demais observadores sincronizaram suas ações.')) return
     let all = events
     if (match.phase !== 'done') {
       if (match.phase === 'first' || match.phase === 'second') {
@@ -503,6 +507,8 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   const scoreAgainst = team.goalsAgainst
   const running = match.clockRunning
 
+  const lastOwn=myEvents[myEvents.length-1]??null
+  const finishBlocked=!online||pending>0||storageFull||rejected.length>0
   const inPlay = match.phase === 'first' || match.phase === 'second'
   const periodText = inPlay ? (match.period === 1 ? '1ºT' : '2ºT') : PHASE_LABEL[match.phase]
   const filtered = (list: MatchPlayer[]) => list.filter((p) => sector === 'ALL' || p.sector === sector).sort(byTacticalOrder)
@@ -511,7 +517,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   const groups = GROUP_ORDER.map((g) => ({ group: g, list: fieldList.filter((p) => groupOf(p.positions) === g) })).filter((g) => g.list.length)
 
   return (
-    <div className="live-shell">
+    <div className={`live-shell ${scoutMode==='quick'&&view==='live'?'quick-live':''}`}>
       <header className="live-bar">
         <div className="live-bar-top">
           <button className="icon-button" onClick={onClose} type="button" aria-label="Sair do jogo"><ChevronLeft size={18} /></button>
@@ -532,8 +538,9 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
             {inPlay && (running
               ? <button className="secondary-button" onClick={pause} type="button"><Pause size={16} /> Pausar</button>
               : <button className="primary-button" onClick={resume} type="button"><Play size={16} /> Retomar</button>)}
-            {inPlay && <button className="secondary-button" onClick={endPeriod} type="button"><Square size={13} /> Encerrar {match.period === 1 ? '1ºT' : '2ºT'}</button>}
-            {inPlay && <ClockAdjust seconds={seconds} onSave={adjustClock} onReset={resetClock} />}
+            {inPlay && scoutMode==='quick' && <button className="secondary-button live-clock-options" onClick={()=>setClockToolsOpen(v=>!v)} type="button" aria-expanded={clockToolsOpen}>{clockToolsOpen?'Ocultar opções':'Opções do relógio'}</button>}
+            {inPlay && (scoutMode==='full'||clockToolsOpen) && <button className="secondary-button" onClick={endPeriod} type="button"><Square size={13} /> Encerrar {match.period === 1 ? '1ºT' : '2ºT'}</button>}
+            {inPlay && (scoutMode==='full'||clockToolsOpen) && <ClockAdjust seconds={seconds} onSave={adjustClock} onReset={resetClock} />}
           </div>
         )}
         <div className="live-bar-meta">
@@ -582,11 +589,13 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
       )}
 
       {view === 'summary' && (
-        <MatchSummary match={match} players={players} events={events} clubName={clubName} onBack={match.status === 'finished' ? onClose : () => setView('live')} finished={match.status === 'finished'} />
+        <MatchSummary match={match} players={players} events={events} clubName={clubName} currentSeconds={seconds} onCopy={()=>void copyReport()} onBack={match.status === 'finished' ? onClose : () => setView('live')} finished={match.status === 'finished'} />
       )}
 
-      {view === 'live' && (
-        <div className="live-grid">
+      {view === 'live' && <>
+        <div className="live-modes"><div className="live-mode-choice" role="group" aria-label="Modo de operação"><button type="button" aria-pressed={scoutMode==='quick'} onClick={()=>setScoutMode('quick')}>Registro rápido</button><button type="button" aria-pressed={scoutMode==='full'} onClick={()=>setScoutMode('full')}>Painel completo</button></div>
+        <span role="status" className={'live-sync-state '+(rejected.length?'rejected':!online||pending?'pending':'')}>{rejected.length?`${rejected.length} recusado(s)`:!online?`Sem conexão · ${pending} na fila`:pending?`${pending} aguardando envio`:'Sem pendências locais'}</span></div>
+        <div className={`live-grid ${scoutMode==='quick'?'quick-mode':''}`}>
           <aside className="live-col live-col-left">
             <section className="panel roster-panel" aria-label="Elenco do jogo">
               <div className="panel-head"><strong>Elenco</strong><small>{onField.length} em campo · {players.length} na relação</small>{isCommander && <button className="secondary-button compact" onClick={() => setView('lineup')} type="button"><Users size={14} /> Relação</button>}</div>
@@ -616,6 +625,8 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
               <div className="live-empty">{isCommander ? <><p>Relação ainda não montada. Você pode montar agora ou depois; ela só é exigida para iniciar o cronômetro.</p><button className="primary-button" onClick={() => setView('lineup')} type="button"><Users size={16} /> Montar relação</button></> : <p>Aguardando o comando montar a relação. A tela atualiza sozinha.</p>}</div>
             ) : fieldList.length === 0 ? (
               <div className="live-empty"><p>Nenhum atleta em campo neste setor.</p></div>
+            ) : scoutMode==='quick' ? (
+              <QuickScout key={sector} players={visible} totals={totals} lockedBy={p=>{const owner=lockedBy(p);return owner?owner.userName||'outro observador':null}} canRecord={canRecord} canUndo={canRecord} latestOwn={lastOwn} lastLabel={lastOwn?.athleteId?nameOf(lastOwn.athleteId):'Equipe'} flash={flash} commander={isCommander} team={team} onAction={tap} onUndo={undoSpecific} onLineup={()=>setView('lineup')}/>
             ) : (
               <div className="live-players">
                 {groups.map(({ group, list }) => (
@@ -627,7 +638,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
               </div>
             )}
 
-            {benchList.length > 0 && (
+            {scoutMode==='full' && benchList.length > 0 && (
               <details className="bench">
                 <summary>Reservas <b>{benchList.length}</b></summary>
                 <div className="live-players">
@@ -690,14 +701,14 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
             </section>
           </aside>
         </div>
-      )}
+      </>}
 
       {view === 'live' && (
         <footer className="live-footer">
-          <button onClick={undoMine} disabled={!myEvents.length || !canRecord} type="button"><Undo2 size={16} /><span>Desfazer meu último</span></button>
+          <button onClick={undoMine} disabled={!myEvents.length || !canRecord} type="button" aria-label={lastOwn?`Desfazer meu último: ${actionLabel(lastOwn.kind)} · ${lastOwn.athleteId?nameOf(lastOwn.athleteId):'Equipe'}`:'Desfazer meu último'}><Undo2 size={16} /><span>Desfazer meu último</span></button>
           <button onClick={() => setView('summary')} type="button"><Flag size={16} /><span>Resumo</span></button>
           <button onClick={() => void copyReport()} type="button"><Copy size={16} /><span>Copiar relatório</span></button>
-          {isCommander && match.status !== 'finished' && <button className="finish" onClick={() => void finishMatch()} type="button"><Check size={16} /><span>Finalizar partida</span></button>}
+          {isCommander && match.status !== 'finished' && <button className="finish" disabled={finishBlocked} title={finishBlocked?'Sincronize os registros e resolva recusas antes de finalizar':undefined} onClick={() => void finishMatch()} type="button"><Check size={16} /><span>{finishBlocked?'Aguarde sincronização':'Finalizar partida'}</span></button>}
           {match.status === 'finished' && <button onClick={() => setView('summary')} type="button"><Check size={16} /><span>Jogo finalizado</span></button>}
         </footer>
       )}
@@ -712,8 +723,8 @@ const emptyGame = () => Object.fromEntries(GAME_KEYS.map((k) => [k, 0])) as Sess
 
 /* ---------- relação ---------- */
 /* ---------- resumo ---------- */
-function MatchSummary({ match, players, events, clubName, finished, onBack }: { match: MatchRow; players: MatchPlayer[]; events: MatchEvent[]; clubName: string; finished: boolean; onBack: () => void }) {
-  const live = match.phase === 'first' || match.phase === 'second' ? { period: match.period, seconds: clockSeconds(match, Date.now()) } : undefined
+function MatchSummary({ match, players, events, clubName, finished, currentSeconds, onCopy, onBack }: { match: MatchRow; players: MatchPlayer[]; events: MatchEvent[]; clubName: string; finished: boolean; currentSeconds:number; onCopy:()=>void; onBack: () => void }) {
+  const live = match.phase === 'first' || match.phase === 'second' ? { period: match.period, seconds: currentSeconds } : undefined
   const minutes = minutesPlayed(players, events, live)
   const first = collective(events, 1)
   const second = collective(events, 2)
@@ -729,6 +740,8 @@ function MatchSummary({ match, players, events, clubName, finished, onBack }: { 
   return (
     <section className="summary">
       <div className="lineup-head"><div><strong>{finished ? 'Resumo do jogo' : 'Resumo parcial'}</strong><small>{clubName || 'Nós'} {total.goalsFor} × {total.goalsAgainst} {match.opponent}</small></div><button className="secondary-button compact" onClick={onBack} type="button">{finished ? 'Fechar' : 'Voltar ao jogo'}</button></div>
+      <div className="quick-summary-overview"><div><small>Placar</small><strong>{total.goalsFor} × {total.goalsAgainst}</strong></div><div><small>Passes certos</small><strong>{total.accuratePasses}</strong></div><div><small>No gol</small><strong>{total.shotsOnTarget}</strong></div></div>
+      <button className="secondary-button" type="button" onClick={onCopy}><Copy size={16}/> Copiar relatório {finished?'do jogo':'parcial'}</button>
       {finished && <p className="live-note ok"><Check size={14} /> O scout de cada atleta foi salvo e aparece no desempenho do evento, no histórico e no relatório do atleta.</p>}
       {warnings.length > 0 && <div className="live-note warn"><AlertTriangle size={14} /><div><strong>Conferir o registro (não bloqueia):</strong>{warnings.map((w) => <span key={w}>{w}</span>)}<small>Os números foram salvos como registrados; o sistema não completa o que faltou. Se faltou marcar a finalização, corrija a sessão do atleta em Números. Enquanto isso, o aproveitamento dele neste jogo fica sem valor.</small></div></div>}
       <h4>Coletivo</h4>

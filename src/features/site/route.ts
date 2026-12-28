@@ -12,7 +12,7 @@ export function chooseRootView({ pathname, search, hash, hasSession }: Where): R
   if (pathname === '/app' || pathname.startsWith('/app/')) return 'app'
   if (search.length > 1) return 'app'
   // Âncoras da landing page não são retornos de autenticação. Suporta navegação e links diretos.
-  const siteAnchors = new Set(['#inicio','#sobre','#recursos','#carga','#como-funciona','#celular','#comecar'])
+  const siteAnchors = new Set(['#inicio','#demo','#sobre','#recursos','#carga','#como-funciona','#celular','#comecar'])
   if (siteAnchors.has(hash)) return 'site'
   if (hash.length > 1) return 'app'
   if (hasSession) return 'app'

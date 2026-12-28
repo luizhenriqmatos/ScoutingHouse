@@ -1,0 +1,58 @@
+/* Scout 2027 — one-handed control, existing event model and theme. */
+.live-shell{font-family:"Instrument Sans",var(--font)}
+.live-shell button,.live-shell input,.live-shell select{font-family:inherit}
+.live-shell .live-bar{background:var(--bg)}
+.live-modes{display:flex;justify-content:space-between;gap:10px;align-items:center;max-width:100%;padding:0 1px}
+.live-mode-choice{display:flex;gap:4px;padding:3px;background:var(--surface);border:1px solid var(--line);border-radius:8px}
+.live-mode-choice button{min-height:44px;border:0;border-radius:5px;padding:0 12px;background:transparent;color:var(--muted);font-size:13px;font-weight:650}
+.live-mode-choice button[aria-pressed=true]{background:var(--surface-3);color:var(--ink)}
+.live-sync-state{display:inline-flex;align-items:center;gap:5px;color:var(--muted);font-size:11px;font-weight:500;line-height:1.25;text-align:right}
+.live-sync-state.pending{color:var(--amber)}.live-sync-state.rejected{color:var(--red)}
+.live-quick-scout{min-width:0;display:flex;flex-direction:column;gap:12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px;order:2}
+.quick-roster-head{display:flex;align-items:center;gap:8px;justify-content:space-between}
+.quick-roster-head h2{margin:0;font-size:20px;line-height:1.1}.quick-roster-head h2 span{font-size:12px;color:var(--muted);margin-left:5px}
+.quick-roster-head p{margin:4px 0 0;font-size:12px;color:var(--muted)}.quick-roster-head>.secondary-button{border-radius:7px;min-height:44px;flex:none}
+.quick-roster{display:grid;grid-template-columns:repeat(auto-fit,minmax(76px,1fr));gap:6px}
+.quick-shirt{display:flex;align-items:center;justify-content:center;gap:3px;flex-direction:column;min-width:0;min-height:56px;border:1px solid var(--line);border-radius:7px;background:var(--bg);color:var(--ink);padding:5px;transition:background .12s}
+.quick-shirt b{font-size:22px;line-height:1;font-variant-numeric:tabular-nums;display:flex;gap:3px;align-items:center}
+.quick-shirt span{font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;color:var(--muted)}
+.quick-shirt[aria-pressed=true]{background:var(--blue);color:var(--on-accent);border-color:var(--blue)}
+.quick-shirt[aria-pressed=true] span{color:var(--on-accent)}
+.quick-selected{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);min-height:58px}
+.quick-selected>div{display:grid;gap:3px;min-width:0}
+.quick-selected small{font-size:11px;color:var(--muted)}.quick-selected strong{font-size:17px;line-height:1.15;overflow-wrap:anywhere}
+.quick-selected>span{font-size:11px;font-weight:650;color:var(--muted)}
+.quick-lock{display:flex;align-items:center;gap:5px;color:var(--amber);font-size:12px;margin:0}
+.quick-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.quick-action{display:flex;justify-content:space-between;align-items:center;gap:4px;min-width:0;padding:9px 8px;min-height:60px;border:1px solid var(--line);border-radius:8px;background:var(--surface-2);color:var(--ink);text-align:left}
+.quick-action span{font-size:12px;font-weight:600;line-height:1.15;overflow-wrap:normal;word-break:normal}.quick-action b{font-size:19px;font-variant-numeric:tabular-nums;flex:none}
+.quick-action.tone-green b{color:var(--green)}.quick-action.tone-red b{color:var(--red)}.quick-action.tone-yellow b,.quick-action.tone-orange b{color:var(--amber)}
+.quick-action:disabled{opacity:.55;cursor:not-allowed}
+.quick-action.flash{background:var(--blue);color:var(--on-accent)}.quick-action.flash b{color:var(--on-accent)}
+.quick-last{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px}
+.quick-last>div{display:grid;gap:3px;min-width:0}.quick-last small{display:flex;gap:3px;align-items:center;font-size:11px;color:var(--muted)}.quick-last b{font-size:13px;line-height:1.2;overflow-wrap:anywhere}
+.quick-last button{min-height:44px;display:flex;align-items:center;gap:5px;padding:8px;border-radius:6px;border:1px solid var(--line);background:var(--surface-2);color:var(--ink);font-size:12px;font-weight:600;flex:none}
+.quick-last button:disabled{opacity:.45;cursor:not-allowed}
+.quick-collective{border-top:1px solid var(--line);padding-top:8px}.quick-collective h3{font-size:14px;margin:0 0 6px}.quick-collective>small{color:var(--muted);font-size:11px}
+.quick-team-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.quick-team-actions button{display:flex;justify-content:space-between;align-items:center;gap:5px;min-height:52px;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--surface-2);color:var(--ink);text-align:left;font-size:12px}
+.quick-team-actions button:disabled{opacity:.55}
+.quick-team-actions b{font-size:18px;font-variant-numeric:tabular-nums}
+.live-grid.quick-mode .live-col-left,.live-grid.quick-mode .live-col-right,.live-grid.quick-mode .stats-panel{display:none}
+.live-grid.quick-mode{display:block;max-width:940px;margin:0 auto;width:100%}
+.live-grid.quick-mode .live-col-center{display:flex;flex-direction:column;gap:10px}
+.live-grid.quick-mode .sector-chips{margin:0}
+.live-footer button.finish:disabled{opacity:.55;cursor:not-allowed}
+@media(min-width:761px){.quick-roster{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}.quick-action{min-height:70px;padding:12px 16px}.quick-action span{font-size:14px}.quick-action b{font-size:24px}.quick-roster .quick-shirt{min-height:64px}}
+@media(max-width:450px){.live-shell{gap:8px}.live-quick-scout{padding:10px;gap:8px}.quick-roster{grid-template-columns:repeat(4,minmax(0,1fr));gap:4px}.quick-shirt{min-height:50px}.quick-shirt span{font-size:10px}.quick-action{min-height:56px;padding:7px;gap:3px}.quick-action span{font-size:11px}.quick-last{padding:8px}.live-mode-choice button{font-size:12px;padding:0 9px}.live-sync-state{max-width:125px}.quick-selected{padding:8px 0;min-height:50px}.live-shell .clock-controls{gap:4px}.live-shell .clock-controls .secondary-button{padding:0 8px}}
+@media(prefers-reduced-motion:reduce){.live-quick-scout *, .live-modes *{transition:none!important;animation:none!important}}
+.quick-summary-overview{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.quick-summary-overview>div{background:var(--surface-2);border:1px solid var(--line);border-radius:8px;padding:12px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.quick-summary-overview small{font-size:12px;color:var(--muted)}.quick-summary-overview strong{font-size:clamp(22px,5vw,35px);color:var(--ink);font-variant-numeric:tabular-nums;line-height:1;white-space:nowrap}
+@media(max-width:450px){
+ .quick-live .live-bar-meta{gap:6px;font-size:11px}.quick-live .live-bar-meta .theme-toggle{margin-left:auto}
+ .quick-live .clock-controls{flex-wrap:wrap;justify-content:space-between}
+ .quick-live .clock-controls>button{min-height:40px;border-radius:7px;flex:1}
+ .quick-roster{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}.quick-shirt{padding:4px 2px;min-height:48px}.quick-shirt b{font-size:19px}.quick-shirt span{font-size:9px}
+ .quick-roster-head p{font-size:11px}.quick-action{min-height:52px}
+}

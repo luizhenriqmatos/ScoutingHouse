@@ -20,9 +20,9 @@ async function setup(ctx,staff){
  await ctx.route('**/*',async route=>{
   const u=new URL(route.request().url()),path=u.pathname,method=route.request().method()
   if(u.hostname==='scout.test'){
-    const p=path.startsWith('/assets/')?dist+path:join(dist,'index.html')
+    const p=path.startsWith('/assets/')||path.startsWith('/fonts/')?dist+path:join(dist,'index.html')
     if(!existsSync(p))return route.fulfill({status:404,body:'missing'})
-    const ct=p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':'text/html'
+    const ct=p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':p.endsWith('.woff2')?'font/woff2':'text/html'
     return route.fulfill({status:200,contentType:ct,body:readFileSync(p)})
   }
   if(u.hostname!=='127.0.0.1'||u.port!=='54321')return route.abort()
@@ -74,7 +74,9 @@ try{
  await mobile.getByRole('heading',{name:'Como foi sua sessão?'}).waitFor()
  assert.ok(await mobile.getByRole('button',{name:'Enviar resposta'}).isDisabled())
  await mobile.getByRole('button',{name:'7',exact:true}).click()
- await mobile.getByLabel('02 · Minutos efetivamente realizados').fill('90')
+ await mobile.getByLabel('Minutos efetivamente realizados').fill('90')
+ await mobile.waitForFunction(()=>!Array.from(document.querySelectorAll('button')).find(b=>b.textContent==='Enviar resposta')?.disabled)
+ await mobile.waitForTimeout(180)
  if(process.env.SCOUT_SCREENSHOT_DIR)await mobile.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'scouthouse-mobile.png'),fullPage:true})
  await mobile.getByRole('button',{name:'Enviar resposta'}).click()
  await mobile.getByRole('heading',{name:'Resposta enviada!'}).waitFor()
@@ -82,6 +84,20 @@ try{
  await page.getByRole('button',{name:'Atualizar respostas'}).click()
  await page.getByText('630 UA',{exact:true}).first().waitFor()
  assert.ok(await page.getByText('50%',{exact:true}).isVisible())
+ await page.getByRole('button',{name:'Pendentes 1'}).click()
+ assert.ok(await page.getByRole('row',{name:/Atleta B/}).isVisible())
+ assert.ok(!(await page.getByRole('row',{name:/Atleta A/}).isVisible()))
+ await page.getByRole('button',{name:'Recebidos 1'}).click()
+ assert.ok(await page.getByRole('row',{name:/Atleta A/}).isVisible())
+ assert.ok(!(await page.getByRole('row',{name:/Atleta B/}).isVisible()))
+ await page.getByRole('button',{name:'Todos 2'}).click()
+ await page.evaluate(()=>scrollTo(0,0))
+ if(process.env.SCOUT_SCREENSHOT_DIR)await page.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'scouthouse-pending.png'),fullPage:true})
+ await page.setViewportSize({width:390,height:844})
+ await page.evaluate(()=>scrollTo(0,0))
+ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ if(process.env.SCOUT_SCREENSHOT_DIR)await page.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'scouthouse-staff-mobile.png'),fullPage:true})
+ await page.setViewportSize({width:1280,height:900})
  await page.getByRole('button',{name:'Corrigir',exact:true}).nth(1).click()
  await page.getByLabel('Situação').selectOption('absent')
  await page.getByLabel('Motivo obrigatório').fill('Ausência informada')

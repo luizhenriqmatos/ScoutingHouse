@@ -29,6 +29,7 @@ export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,r
   const [audit,setAudit]=useState<Audit|null>(null)
   const [roster,setRoster]=useState<string[]>(()=>athletes.map(a=>a.id))
   const [individual,setIndividual]=useState('')
+  const [rowFilter,setRowFilter]=useState<'all'|LoadStatus>('all')
   const dates=useMemo(()=>Array.from({length:7},(_,i)=>toIsoDate(addDays(fromIsoDate(week),i))),[week])
   const end=dates[6]
   useEffect(()=>{
@@ -47,11 +48,15 @@ export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,r
     return [...byId.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title))
   },[events,sessions,week,end])
   useEffect(()=>{if(!options.some(o=>o.id===selected))setSelected(options[0]?.id??'')},[options,selected])
-  useEffect(()=>{setRoster(athletes.map(a=>a.id));setCorrection(null);setLink(null);setAudit(null)},[selected,athletes.map(a=>a.id).join('|')])
+  useEffect(()=>{setRoster(athletes.map(a=>a.id));setCorrection(null);setLink(null);setAudit(null);setRowFilter('all')},[selected,athletes.map(a=>a.id).join('|')])
   const selectedSession=sessions.find(s=>s.event_id===selected)
   const rows=entries.filter(e=>e.session_id===selectedSession?.id).sort((a,b)=>a.athlete_name.localeCompare(b.athlete_name,'pt-BR'))
   const summary=summarize(rows), weekly=dates.map(d=>dailySummary(sessions,entries,d))
-  const chartMax=Math.max(1,...weekly.map(d=>d.mean??0))
+  const chartPeak=Math.max(1,...weekly.map(d=>d.mean??0))
+  const chartStep=Math.max(1,Math.ceil(chartPeak/400)*100)
+  const chartMax=chartStep*4
+  const filteredRows=rowFilter==='all'?rows:rows.filter(row=>row.status===rowFilter)
+  const uncollected=events.filter(e=>e.date>=week&&e.date<=end&&!sessions.some(s=>s.event_id===e.id)).length
   const missingByDate=new Map(dates.map(d=>[d,events.filter(e=>e.date===d&&!sessions.some(s=>s.event_id===e.id)).length]))
   const tagFor=(d:string)=>{const tags=[...new Set([...events.filter(e=>e.date===d).map(e=>e.mdTag),...sessions.filter(s=>s.event_date===d).map(s=>s.md_tag)].filter(Boolean))];return tags.includes("MD")?"MD":tags[0]??""}
   const individuals=[...new Map(entries.map(e=>[e.athlete_id,e.athlete_name])).entries()].sort((a,b)=>a[1].localeCompare(b[1],'pt-BR'))
@@ -66,7 +71,7 @@ export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,r
   if(!teamId)return <section className="content-section"><h2>ScoutHouse Load</h2><p>Conecte-se a um clube para abrir coletas e acessar relatórios de carga.</p></section>
   return <section className="load-section content-section">
     <div className="load-print-only"><h1>ScoutHouse Load</h1><p>{clubName} · {category} · {formatDate(week)} a {formatDate(end)}</p></div>
-    <div className="section-heading"><div><div className="eyebrow">SCOUTHOUSE LOAD · PSE × DURAÇÃO</div><h2>Controle de carga.</h2><p>Coleta por sessão, carga individual e leitura do microciclo.</p></div><button className="secondary-button load-no-print" onClick={()=>setRevision(x=>x+1)} disabled={loading||busy}><RefreshCw size={16}/> Atualizar respostas</button></div>
+    <div className="section-heading"><div><h2>Controle de carga</h2><p>{clubName} · {category} · Registro de esforço por sessão</p></div><button className="secondary-button load-no-print" onClick={()=>setRevision(x=>x+1)} disabled={loading||busy}><RefreshCw size={16}/> Atualizar respostas</button></div>
     <div className="load-toolbar load-no-print">
       <button className="icon-button" type="button" aria-label="Semana anterior" onClick={()=>setWeek(toIsoDate(addDays(fromIsoDate(week),-7)))} disabled={busy}><ChevronLeft size={18}/></button>
       <label>Semana de <input type="date" value={week} onChange={e=>{if(e.target.value)setWeek(weekOf(e.target.value))}} disabled={busy}/></label>
@@ -78,29 +83,40 @@ export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,r
     {notice&&<div className="notice" role="status">{notice}</div>}
     {loading&&<p role="status">Carregando registros...</p>}
     {!loading&&currentSnapshot&&<>
-      <div className="load-card">
-        <div className="load-card-head"><div><div className="eyebrow">MICROCICLO</div><h3>Carga média diária do grupo</h3><small>{formatDate(week)} a {formatDate(end)} · UA observada</small></div><Activity size={23}/></div>
-        <div className="load-chart" role="img" aria-label={weekly.map((d,i)=>weekdayDescription(d,i)).join('; ')}>
-          {weekly.map((d,i)=><div className="load-chart-col" key={d.date}><strong>{fmt(d.mean)}</strong><div className="load-bar-track">{d.mean!==null&&<div className="load-bar" style={{height:`${Math.max(1,d.mean/chartMax*100)}%`}}/>}</div><b>{weekdays[i]} {tagFor(d.date)&&<span className="load-md">{tagFor(d.date)}</span>}</b><small>{d.expected?`${d.observed}/${d.expected}`:'—'}</small><small className="load-warn">{d.incomplete>0?d.incomplete+" parcial/pend.":""}{(missingByDate.get(d.date)??0)>0?<><br/>{missingByDate.get(d.date)} sem coleta</>:null}</small></div>)}
-        </div>
-        <p className="load-note">Média das cargas diárias observadas por atleta. Dados parciais e eventos sem coleta são indicados; dia sem resposta não vale zero. Cobertura: atletas com dados / previstos (sem ausentes).</p>
+      <div className="load-overview">
+      <div className="load-card load-week-card">
+        <div className="load-card-head"><div><h3>Microciclo</h3><small>Carga média diária observada · UA</small></div><Activity size={21}/></div>
+        <div className="load-chart-frame"><div className="load-axis" aria-hidden="true">{[4,3,2,1,0].map(n=><span key={n}>{fmt(n*chartStep)}</span>)}</div><div className="load-chart" role="img" aria-label={weekly.map((d,i)=>weekdayDescription(d,i)).join('; ')}>
+          {weekly.map((d,i)=><div className="load-chart-col" key={d.date}><strong>{fmt(d.mean)}</strong><div className="load-bar-track">{d.mean!==null&&<div className={"load-bar"+(d.incomplete>0?" partial":"")} style={{height:`${d.mean===0?0:Math.max(1,d.mean/chartMax*100)}%`}}/>}</div><b>{weekdays[i]} {tagFor(d.date)&&<span className="load-md">{tagFor(d.date)}</span>}</b><small>{d.expected?`${d.observed}/${d.expected}`:'—'}</small><small className="load-warn">{d.incomplete>0?d.incomplete+" parcial/pend.":""}{(missingByDate.get(d.date)??0)>0?<><br/>{missingByDate.get(d.date)} sem coleta</>:null}</small></div>)}
+        </div></div>
+        <div className="load-chart-legend"><span><i/> Observada</span><span><i className="partial"/> Parcial</span><span>— Sem dados</span></div>
+        <p className="load-note">Média das cargas diárias observadas por atleta. Dia sem resposta não vale zero. Cobertura exclui ausentes.</p>
       </div>
-      <div className="load-card">
-        <div className="load-card-head"><div><div className="eyebrow">COLETA POR COMPROMISSO</div><h3>{selectedSession?'Relatório da sessão':'Abrir coleta'}</h3><small>Selecione um evento do calendário nesta semana.</small></div><CalendarDays size={22}/></div>
+      <aside className="load-card load-focus">
+        <div className="load-card-head"><div><h3>Sessão em foco</h3><small>{selectedEvent ? formatDayMonth(selectedEvent.date)+' · '+(selectedEvent.tag||'Sem MD') : 'Selecione um compromisso'}</small></div><CalendarDays size={21}/></div>
+        <h4>{selectedEvent?.title||'Sem compromisso selecionado'}</h4>
+        {selectedSession?<><div className="load-focus-value"><strong>{fmt(summary.mean)}</strong>{summary.mean!==null&&<span>UA</span>}</div><small>Média das respostas válidas</small><div className="load-coverage-copy"><b>{summary.responses} de {summary.expected} respostas</b><span>{summary.coverage===null?'—':Math.round(summary.coverage*100)+'%'}</span></div><div className="load-progress" role="progressbar" aria-label="Cobertura da coleta" aria-valuemin={0} aria-valuemax={100} aria-valuenow={summary.coverage===null?undefined:Math.round(summary.coverage*100)}><span style={{width:`${(summary.coverage??0)*100}%`}}/></div><p className="load-focus-status">{selectedSession.closed_at?'Coleta encerrada':summary.pending?summary.pending+(summary.pending===1?' resposta pendente':' respostas pendentes'):'Nenhuma resposta pendente'} · {summary.absent} {summary.absent===1?'ausente':'ausentes'}</p></>:<p className="load-focus-status">{selectedEvent?'Coleta ainda não aberta.':'Não há sessão selecionada.'}</p>}
+        {uncollected>0&&<p className="load-uncollected">{uncollected} compromisso(s) da semana sem coleta</p>}
+        <button type="button" className="load-focus-link load-no-print" onClick={()=>document.getElementById('load-session-workspace')?.scrollIntoView({block:'start'})}>{selectedSession?'Ver registros da sessão':'Configurar coleta'} <ChevronRight size={16}/></button>
+      </aside>
+      </div>
+      <div className="load-card load-session-workspace" id="load-session-workspace">
+        <div className="load-card-head"><div><h3>{selectedSession?'Relatório da sessão':'Abrir coleta'}</h3><small>Selecione um evento do calendário nesta semana.</small></div><CalendarDays size={22}/></div>
         <label className="load-label load-no-print">Compromisso<select value={selected} onChange={e=>setSelected(e.target.value)} disabled={busy} aria-label="Compromisso de carga"><option value="">Selecionar compromisso</option>{options.map(e=><option key={e.id} value={e.id}>{formatDayMonth(e.date)} · {e.tag||'—'} · {e.title}</option>)}</select></label>
         {selectedEvent&&<p className="load-note">{formatDate(selectedEvent.date)} · {selectedEvent.tag||'Sem etiqueta'} · {selectedEvent.title}</p>}
         {!selected&&!options.length&&<p>Nenhum compromisso nesta semana. Adicione um jogo ou treino no calendário.</p>}
         {selected&&!selectedSession&&!readOnly&&<div className="load-no-print"><p>Selecione os participantes previstos. A coleta fixa a lista e data do compromisso para preservar o histórico.</p><div className="load-roster"><button className="secondary-button" onClick={()=>setRoster(athletes.map(a=>a.id))} disabled={busy}>Selecionar todos</button><button className="secondary-button" onClick={()=>setRoster([])} disabled={busy}>Limpar</button></div><div className="load-roster-list">{athletes.map(a=><label key={a.id}><input type="checkbox" checked={roster.includes(a.id)} onChange={e=>setRoster(old=>e.target.checked?[...old,a.id]:old.filter(id=>id!==a.id))} disabled={busy}/>{a.name}</label>)}</div><button className="primary-button" disabled={busy||!roster.length} onClick={()=>void run(async()=>{await openLoad(teamId,selected,roster);setNotice('Coleta aberta. Gere links individuais abaixo.')})}><Check size={16}/> Abrir coleta ({roster.length})</button></div>}
         {selected&&!selectedSession&&readOnly&&<p>Nenhuma coleta aberta. Somente a comissão autorizada pode abrir uma.</p>}
         {selectedSession&&<>
-          <div className="load-summary"><div><small>Carga média</small><strong>{fmt(summary.mean)}{summary.mean!==null?' UA':''}</strong></div><div><small>Cobertura</small><strong>{summary.coverage===null?'—':Math.round(summary.coverage*100)+'%'}</strong><small>{summary.responses}/{summary.expected} respostas</small></div><div><small>Maior carga</small><strong>{fmt(summary.max)}{summary.max!==null?' UA':''}</strong></div></div>
+          <div className="load-session-facts"><span>Maior carga observada <b>{fmt(summary.max)}{summary.max!==null?' UA':''}</b></span><span>{summary.responses}/{summary.expected} respostas válidas</span></div>
           <p className="load-note">{summary.pending} pendentes · {summary.absent} ausentes · {selectedSession.closed_at?'Coleta encerrada':'Coleta aberta'}. Média somente das respostas válidas.</p>
-          <div className="load-table-scroll"><table className="load-table"><thead><tr><th>Atleta</th><th>PSE</th><th>Min.</th><th>UA</th><th>Situação</th>{!readOnly&&<th className="load-no-print">Ações</th>}</tr></thead><tbody>{rows.map(e=><tr key={e.id}><th>{e.athlete_name}</th><td>{e.pse??'—'}</td><td>{e.minutes??'—'}</td><td>{e.status==='received'&&e.pse!==null&&e.minutes!==null?loadUA(e.pse,e.minutes):'—'}</td><td><span className={'load-status '+e.status}>{statusText[e.status]}</span></td>{!readOnly&&<td className="load-no-print"><div className="load-actions">{e.status==='pending'&&!selectedSession.closed_at&&<button className="secondary-button" disabled={busy} onClick={()=>void run(async()=>{const token=await issueLink(e.id);setLink({name:e.athlete_name,url:buildLink(token)})},false)}><Link2 size={14}/> Gerar link</button>}<button className="secondary-button" disabled={busy} onClick={()=>setCorrection(e)}>Corrigir</button></div></td>}</tr>)}</tbody></table></div>
+          <div className="load-row-filters load-no-print" aria-label="Filtrar atletas">{([['all','Todos',rows.length],['pending','Pendentes',summary.pending],['received','Recebidos',summary.responses],['absent','Ausentes',summary.absent]] as const).map(([key,label,count])=><button type="button" aria-pressed={rowFilter===key} key={key} onClick={()=>setRowFilter(key)}>{label} <b>{count}</b></button>)}</div>
+          <div className="load-table-scroll"><table className="load-table"><thead><tr><th>Atleta</th><th>PSE</th><th>Min.</th><th>UA</th><th>Situação</th>{!readOnly&&<th className="load-no-print">Ações</th>}</tr></thead><tbody>{rows.map(e=><tr key={e.id} className={rowFilter!=='all'&&rowFilter!==e.status?'load-row-hidden':undefined}><th>{e.athlete_name}</th><td data-label="PSE">{e.pse??'—'}</td><td data-label="Min.">{e.minutes??'—'}</td><td data-label="UA">{e.status==='received'&&e.pse!==null&&e.minutes!==null?loadUA(e.pse,e.minutes):'—'}</td><td data-label="Situação"><span className={'load-status '+e.status}>{statusText[e.status]}</span></td>{!readOnly&&<td className="load-no-print load-table-actions"><div className="load-actions">{e.status==='pending'&&!selectedSession.closed_at&&<button className="primary-button" disabled={busy} onClick={()=>void run(async()=>{const token=await issueLink(e.id);setLink({name:e.athlete_name,url:buildLink(token)})},false)}><Link2 size={14}/> Gerar link</button>}<button className="secondary-button" disabled={busy} onClick={()=>setCorrection(e)}>Corrigir</button></div></td>}</tr>)}</tbody></table>{!filteredRows.length&&<p className="load-note load-empty-filter load-no-print">Nenhum atleta neste filtro.</p>}</div>
           {!readOnly&&<div className="load-actions load-no-print">{!selectedSession.closed_at&&<button className="secondary-button" disabled={busy} onClick={()=>{if(window.confirm('Encerrar a coleta? Links pendentes deixarão de aceitar respostas. Correções da comissão continuam registradas.'))void run(async()=>{await closeLoad(selectedSession.id);setNotice('Coleta encerrada.')})}}><Lock size={15}/> Encerrar coleta</button>}<button className="secondary-button" disabled={busy} onClick={()=>void run(async()=>setAudit(await loadAudit(selectedSession.id)),false)}>Histórico de alterações</button></div>}
           {audit&&<div className="load-audit load-no-print"><h4>Últimos registros de auditoria</h4>{audit.map(a=><div key={a.id}><b>{a.action==='staff_correction'?'Correção':a.action==='athlete_response'?'Resposta do atleta':a.action==='link_issued'?'Link emitido':a.action==='close'?'Encerramento':'Abertura'}</b><small> · {new Date(a.occurred_at).toLocaleString('pt-BR')}{a.reason?` · ${a.reason}`:''}</small>{a.before_state!==null&&a.after_state!==null&&<p className="load-note">{auditState(a.before_state)} → {auditState(a.after_state)}</p>}</div>)}</div>}
         </>}
       </div>
-      <div className="load-card"><div className="load-card-head"><div><div className="eyebrow">HISTÓRICO INDIVIDUAL</div><h3>Carga semanal por atleta</h3></div><Users size={22}/></div>
+      <div className="load-card"><div className="load-card-head"><div><h3>Carga semanal por atleta</h3></div><Users size={22}/></div>
         {individualSummary&&athleteId?<><label className="load-label load-no-print">Atleta<select value={athleteId} onChange={e=>setIndividual(e.target.value)}>{individuals.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label><p>{individuals.find(([id])=>id===athleteId)?.[1]}</p><div className="load-summary"><div><small>Carga observada</small><strong>{fmt(individualSummary.sum)}{individualSummary.sum!==null?' UA':''}</strong></div><div><small>Sessões registradas</small><strong>{individualSummary.responses}/{individualSummary.expected}</strong></div><div><small>Pendências</small><strong>{individualSummary.pending}</strong></div></div>
           <div className="load-days">{dates.map((d,i)=>{const one=athleteWeek(sessions.filter(s=>s.event_date===d),entries,athleteId);return <div key={d}><small>{weekdays[i]}</small><b>{fmt(one.sum)}</b><small>{one.expected?`${one.responses}/${one.expected}`:'—'}</small></div>})}</div></>:<p>Sem registros individuais nesta semana.</p>}
       </div>

@@ -1,12 +1,13 @@
 import { useEffect } from 'react'
 import { Activity, BarChart3, CalendarDays, CheckCircle2, ClipboardCheck, FileText, Link2, LockKeyhole, Smartphone, Swords, Target, Users, WifiOff } from 'lucide-react'
+import { LoadDemo } from './LoadDemo'
 import './site.css'
 
 const APP='/app'
 const SIGNUP='/app?cadastro=1'
-const NAV=[['#inicio','Início'],['#recursos','Recursos'],['#carga','Controle de carga'],['#como-funciona','Como funciona'],['#comecar','Começar']]
+const NAV=[['#inicio','Início'],['#recursos','Recursos'],['#demo','Demonstração'],['#como-funciona','Como funciona'],['#comecar','Começar']]
 const DAYS=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom']
-const BARS=[80,480,535,400,240,80,720]
+const BARS=[80,480,325,400,240,80,720]
 const FEATURES=[
   {icon:Swords,title:'Scout de jogo ao vivo',text:'Registre lances, escalações e substituições. Distribua os setores entre observadores da mesma comissão.'},
   {icon:CalendarDays,title:'Calendário MD',text:'Organize jogos e treinos por categoria. Acompanhe a periodização dos compromissos até o dia da partida.'},
@@ -24,10 +25,10 @@ function LoadChart({compact=false}:{compact?:boolean}){
 }
 function HeroDashboard(){
   return <div className="hero-dashboard" aria-label="Prévia ilustrativa ScoutHouse Load">
-    <div className="dash-top"><div><span className="dash-mark">S</span><b>SCOUTHOUSE</b></div><span className="dash-badge">SUB-17 · MD-4</span></div>
-    <div className="dash-grid"><div className="dash-stat"><span>Carga média</span><b>535 <small>UA</small></b></div><div className="dash-stat"><span>Cobertura</span><b>75<small>%</small></b><span>6 de 8 respostas</span></div></div>
+    <div className="dash-top"><div><span className="dash-mark">S</span><b>SCOUTHOUSE</b></div><span className="dash-badge">SUB-17 · MD-3</span></div>
+    <div className="dash-grid"><div className="dash-stat"><span>Carga média</span><b>325 <small>UA</small></b></div><div className="dash-stat"><span>Cobertura</span><b>67<small>%</small></b><span>2 de 3 respostas</span></div></div>
     <LoadChart compact/>
-    <div className="dash-table"><div><span>ATLETA</span><span>PSE</span><span>MIN</span><span>UA</span></div>{[['Atleta A','7','90','630'],['Atleta B','6','80','480'],['Atleta C','8','90','720']].map(row=><div key={row[0]}>{row.map((v,i)=><span key={i}>{v}</span>)}</div>)}</div>
+    <div className="dash-table"><div><span>ATLETA</span><span>PSE</span><span>MIN</span><span>UA</span></div>{[['Atleta A','6','75','450'],['Atleta B','4','50','200'],['Atleta C','—','—','—']].map(row=><div key={row[0]}>{row.map((v,i)=><span key={i}>{v}</span>)}</div>)}</div>
     <div className="dash-caption"><CheckCircle2 size={14}/> Exemplo fictício · controle de carga</div>
   </div>
 }
@@ -58,14 +59,15 @@ export function SalesPage(){
     <main id="inicio">
       <section className="hero">
         <div className="hero-art" aria-hidden="true"/>
-        <div className="hero-text"><p className="kicker">SCOUT · TREINAMENTO · PERFORMANCE</p>
-          <h1>Do treino ao jogo.<br/><span>Dados que evoluem.</span></h1>
-          <p className="hero-sub">Uma plataforma para comissões técnicas de futebol de base. Registre o que acontece em campo, acompanhe a carga de treino e entenda a evolução de cada atleta.</p>
-          <div className="hero-actions"><a className="btn btn-accent" href={SIGNUP}>Criar minha conta</a><a className="hero-link" href="#carga">Conhecer ScoutHouse Load</a></div>
+        <div className="hero-text"><p className="hero-context">Para comissões técnicas do futebol de base</p>
+          <h1>Saiba como<br/>seu time treinou.<br/><span>Antes do próximo jogo.</span></h1>
+          <p className="hero-sub">Reúna scout, carga de treino e calendário em um só lugar. Cada atleta responde pelo celular; a comissão acompanha o microciclo.</p>
+          <div className="hero-actions"><a className="btn btn-accent" href="#demo">Testar demonstração</a><a className="hero-link" href={SIGNUP}>Criar minha conta</a></div>
           <div className="hero-tags"><span><Smartphone size={15}/> No celular</span><span><Users size={15}/> Por categoria</span><span><LockKeyhole size={15}/> Controle de acesso</span></div>
         </div>
         <div className="hero-visual"><HeroDashboard/></div>
       </section>
+      <LoadDemo/>
       <section className="site-wrap resource-section" id="recursos">
         <div className="section-intro"><div><p className="kicker dark-kicker">O HUB DA COMISSÃO TÉCNICA</p><h2>Tudo o que acontece<br/>no campo, em um lugar.</h2></div><p>Do registro rápido à leitura do desempenho. Organize a rotina por clube, categoria e compromisso, sem depender de planilhas soltas.</p></div>
         <div className="resource-grid">{FEATURES.map(({icon:Icon,title,text})=><article key={title} className={title==='Controle de carga'?'featured':''}><span className="feature-icon"><Icon size={24} strokeWidth={1.8}/></span><h3>{title}</h3><p>{text}</p>{title==='Controle de carga'&&<a href="#carga">Ver como funciona</a>}</article>)}</div>
@@ -81,9 +83,9 @@ export function SalesPage(){
       <section className="site-wrap workflow" id="como-funciona">
         <div className="section-intro"><div><p className="kicker dark-kicker">COMO FUNCIONA</p><h2>Uma rotina conectada.</h2></div><p>O mesmo histórico acompanha o atleta do início da semana até a análise da partida.</p></div>
         <div className="workflow-grid">
-          <article><span className="step-number">01</span><CalendarDays size={28}/><h3>Planeje</h3><p>Organize a categoria e os compromissos no calendário MD.</p></article>
-          <article><span className="step-number">02</span><Swords size={28}/><h3>Registre</h3><p>Faça o scout em campo e abra a coleta individual após a sessão.</p></article>
-          <article><span className="step-number">03</span><BarChart3 size={28}/><h3>Analise</h3><p>Consulte carga observada, desempenho, pendências de resposta e evolução individual.</p></article>
+          <article><CalendarDays size={28}/><h3>Planeje</h3><p>Organize a categoria e os compromissos no calendário MD.</p></article>
+          <article><Swords size={28}/><h3>Registre</h3><p>Faça o scout em campo e abra a coleta individual após a sessão.</p></article>
+          <article><BarChart3 size={28}/><h3>Analise</h3><p>Consulte carga observada, desempenho, pendências de resposta e evolução individual.</p></article>
         </div>
       </section>
       <section className="site-wrap reliability" id="sobre"><div><p className="kicker">FEITO PARA A ROTINA DE CAMPO</p><h2>A informação precisa acompanhar o jogo.</h2><p>O ScoutHouse foi pensado para a comissão por categoria. A experiência funciona no navegador do celular, sem instalar aplicativos.</p></div><div className="reliability-grid"><div><WifiOff size={25}/><h3>Scout sem sinal</h3><p>Os fluxos de scout compatíveis guardam registros no aparelho para sincronizar depois. A coleta de carga por link precisa de conexão.</p></div><div><LockKeyhole size={25}/><h3>Acesso por clube</h3><p>Permissões por categoria e registros de carga com histórico de correções. Cada atleta responde somente ao próprio formulário.</p></div></div></section>
