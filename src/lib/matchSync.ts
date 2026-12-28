@@ -136,7 +136,7 @@ export async function fetchMatchBundle(matchId: string) {
 /** A single transactional snapshot; unlike the polling bundle, this is authoritative for closing. */
 export async function fetchCloseSnapshot(matchId: string) {
   if (!supabase) throw new Error('Sem conexão com o servidor.')
-  const {data, error} = await supabase.rpc('scout_close_snapshot', {p_match: matchId})
+  const {data, error} = await supabase.rpc('scout_close_snapshot', {p_match: matchId}).abortSignal(AbortSignal.timeout(12000))
   if (error || !data?.match) throw new Error(error?.code === 'PGRST202' ? 'Fechamento seguro ainda não habilitado no banco de homologação. Nenhum jogo foi encerrado.' : error?.message ?? 'Snapshot indisponível.')
   return {raw: data, match: toMatch(data.match), players: (data.players as Record<string,unknown>[]).map(toPlayer), events: (data.events as Record<string,unknown>[]).map(toEvent)}
 }
