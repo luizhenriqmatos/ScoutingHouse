@@ -31,6 +31,7 @@ jobs:
       - run: pnpm test:ops
       - run: pnpm test:load:sql
       - run: pnpm test:live:sql
+      - run: pnpm test:preflight
       - run: pnpm build
 
   browser:
@@ -51,3 +52,4 @@ jobs:
       - run: pnpm test:site:browser
       - run: pnpm test:load:browser
       - run: pnpm test:live:browser
+

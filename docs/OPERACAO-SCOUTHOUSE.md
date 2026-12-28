@@ -53,9 +53,18 @@ Branches concorrentes que exigem schemas incompatíveis não podem testar juntas
 
 - Não usar db push contra os projetos existentes antes de comparar versões e schema.
 - Registrar exatamente a migração aprovada, ambiente, hash e resultado.
-- Montar preflight somente leitura no staging; para escrita, limitar execução ao
-  staging, validar identidade do projeto e estado esperado, com autorização da
-  migração, backup e transação quando suportado.
+- O preflight versionado em `supabase/checks/preflight.sql` retorna 47 verificações
+  somente leitura de estrutura, RLS, RPCs/grants, triggers e catálogo. O CI usa
+  `pnpm test:preflight` para conferir o contrato em PGlite com fixture sintética
+  e as migrations reais de Load, catálogo e fechamento. Sete cenários cobrem
+  a lista íntegra e bloqueios por ausência, trigger, RLS e grants indevidos.
+  O CI não acessa banco hospedado.
+- Para staging, executar o mesmo SELECT no projeto `cutlxrjlziehdidkpxqo` com
+  sessão autorizada; qualquer erro, ausência ou BLOQUEIO impede o aceite. Isso
+  não confere conteúdo de políticas, comportamento de todos os usuários,
+  histórico de migrations, integridade de dados ou conexão real do Preview.
+  Para escrita, limitar ao staging, validar identidade e estado esperado,
+  com autorização da migração, backup e transação quando suportado.
 - Não habilitar automaticamente a integração de migrations em produção. A migração
   existente e os timestamps históricos podem divergir; resolver isso primeiro.
 - Acesso por sessão autorizada no navegador ou credenciais restritas, armazenadas no
@@ -73,6 +82,7 @@ pnpm test
 pnpm test:ops
 pnpm test:load:sql
 pnpm test:live:sql
+pnpm test:preflight
 pnpm build
 pnpm exec playwright-core install --with-deps chromium
 pnpm test:site:browser
@@ -111,3 +121,4 @@ relevantes. Se falhar, investigar causa e corrigir em branch, sem promover produ
 - Ainda faltam homologação em aparelhos físicos, interrupção real de rede,
   teste de duração/substituições em campo e revisão formal do histórico
   de migrações antes da produção. Não equivale a autorização de lançamento.
+
