@@ -365,7 +365,7 @@ export function reportPlayerTotals(events: MatchEvent[], period?: Period): Map<s
 /* ---------- setor do observador (D-L) ---------- */
 
 /** Quem cobre cada setor neste jogo. Um setor tem no máximo um dono; ALL (Todos) não é dono de nada. */
-export type SectorOwner = { sessionId: string; userId: string; userName: string; scope: Sector | 'ALL' }
+export type SectorOwner = { sessionId: string; userId: string; userName: string; scope: Sector | 'ALL'; confirmedAt?:string|null }
 
 /** Dono do setor deste atleta, se for outra pessoa (aí este usuário não registra). Setor sem dono: livre. */
 export function sectorOwnerFor(owners: SectorOwner[], sector: Sector, userId: string): SectorOwner | null {

@@ -21,7 +21,7 @@ Não foi testado em partidas reais nem com dois dispositivos conectados ao Supab
 
 ## Roteiro de aceite em dois celulares (staging, dados fictícios)
 1. Confirme o commit do Preview, as variáveis de staging (nunca produção), e use duas contas distintas autorizadas, por setor. Escale 11 titulares e um reserva; inclua também um perfil somente leitura.
-2. Telefone A: atleta #9 registra uma finalização no gol (defendida) e um gol. Telefone B: atleta de outro setor registra dois passes certos, registra um passe errado sem rede e desfaz esse passe. Tente registrar no setor alheio e com o perfil somente leitura; ambos devem ser bloqueados.
+2. Telefone A: atleta #9 registra uma finalização no gol (defendida) e um gol. Telefone B: atleta de outro setor registra um passe certo com rede, ativa modo avião, registra outro passe certo e um passe errado sem rede; desfaz apenas o passe errado. Tente registrar no setor alheio e com o perfil somente leitura; ambos devem ser bloqueados.
 3. Reconecte B, confirme fila vazia e ausência de recusas, confira os dois aparelhos e recarregue a partida. Placar esperado 1–0; #9: duas finalizações, ambas no gol (um gol); atleta B: dois passes tentados, dois certos. Sem perdas nem duplicatas. Teste substituição com relógio controlado e confira os minutos.
 4. Compare o mesmo roteiro no painel anterior e rápido com dados fictícios isolados, alternando a ordem de execução. Meça a mediana desde o comando de ação com atleta já selecionado até confirmação local (meta ≤ 3 s); sincronização remota é uma medição separada. Registre erros, tempo e contagens.
 5. Em partida separada, simule encerramento concorrente com B offline, retorno de rede e nova tentativa de geração de sessões. Confirme que o registro tardio aparece para reconciliação, que as sessões não se duplicam e que a contagem final é coerente. Se não passar, bloqueie a publicação, preserve os eventos e investigue.
@@ -41,3 +41,6 @@ O scout só apresenta encerramento confirmado depois da resposta da RPC. Ela blo
 2. Somente mediante autorização para staging, aplicar `20261227000000_scout_reference_catalog.sql` (insere apenas referências faltantes) e `20261227010000_scout_atomic_close.sql`. Não aplicar as migrations históricas indiscriminadamente. Produção: não executar.
 3. Testar Preview do candidato conectado ao staging: duas contas autorizadas, registro, offline, reconexão, snapshot concorrente, perda de resposta, repetição, fechamento e fila de revisão. Conferir registros oficiais, não apenas a UI.
 4. `npm run test:live:sql` roda a fixture local. Com uma cópia schema-only autorizada, `SCOUT_SCHEMA_SQL=/caminho/schema.sql npm run test:live:sql` valida sobre o schema real isolado (sem conexão externa). Chromium usa API simulada; não substitui o teste com dois dispositivos e PostgreSQL hospedado.
+
+## Candidato separado de confiabilidade offline
+Consultar [SCOUT-OFFLINE-2027.md](SCOUT-OFFLINE-2027.md). O protocolo deste candidato necessita nova migration e validação; não aplicar sobre o ambiente usado pelo Preview anterior sem janela autorizada.

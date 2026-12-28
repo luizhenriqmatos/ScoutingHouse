@@ -11,9 +11,11 @@ import {
   type EventKind, type MatchEvent, type Period, type PlayerAction, type Sector, type TeamAction,
 } from '../../lib/match'
 import {
-  QueueFullError, SectorTakenError, closeMatchAtomically, fetchCloseSnapshot, newEventId, claimSector, discardRejected, sectorOwnerFor, fetchMatchBundle, flushQueue, measureOffset, openMatch, pendingCount, pendingMatchOps, probeQueue, queueFull, queuedEvents, queuedUndos,
-  fetchLastLineup, recordEvent, rejectedItems, removeFromLineup, retryRejected, saveLineup, undoEvent, updateMatch, type MatchPatch, type MatchPlayer, type MatchRow, type RejectedView, type SectorOwner,
+  OutboxError, MatchReadError, SectorTakenError, closeMatchAtomically, fetchCloseSnapshot, newEventId, claimSector, confirmObserver, sectorOwnerFor, fetchMatchBundle, matchOutbox, measureOffset, openMatch,
+  fetchLastLineup, makeEvent, removeFromLineup, saveLineup, undoEvent, updateMatch, type MatchPatch, type MatchPlayer, type MatchRow, type RejectedView, type SectorOwner,
 } from '../../lib/matchSync'
+import type {QueueItem} from '../../lib/matchQueue'
+import { downloadBlob } from '../../lib/download'
 import { slotPosition } from '../../lib/formation'
 import { LineupBoard, type LineupPick } from './LineupBoard'
 import { QuickScout } from './QuickScout'
@@ -39,6 +41,16 @@ const sectorLabel = (s: SectorFilter) => (s === 'ALL' ? 'Todos' : SECTORS.find((
 const POLL_MS = 5000
 
 export function LiveMatch({ teamId, clubName, category, event, athletes, user, readOnly, onClose, onSessions, onPositions }: Props) {
+  const outbox=useMemo(()=>matchOutbox(user.id,teamId,event.id),[user.id,teamId,event.id])
+  const writeRef=useRef(false)
+  const refreshRef=useRef(false)
+  const [writing,setWriting]=useState(false)
+  const [sealed,setSealed]=useState(false)
+  const [storageError,setStorageError]=useState('')
+  const [persistentStorage,setPersistentStorage]=useState<boolean|null>(null)
+  useEffect(()=>{void navigator.storage?.persisted().then(setPersistentStorage).catch(()=>setPersistentStorage(false))},[])
+  const [offlineShell,setOfflineShell]=useState(Boolean(navigator.serviceWorker?.controller))
+  useEffect(()=>{const ready=()=>setOfflineShell(Boolean(navigator.serviceWorker?.controller));navigator.serviceWorker?.addEventListener('controllerchange',ready);return()=>navigator.serviceWorker?.removeEventListener('controllerchange',ready)},[])
   const [match, setMatch] = useState<MatchRow | null>(null)
   const [loadedMatchId,setLoadedMatchId]=useState<string|null>(null)
   const [players, setPlayers] = useState<MatchPlayer[]>([])
@@ -52,6 +64,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   const [pending, setPending] = useState(0)
   /** Donos de setor no servidor (D-L) e a sessão deste aparelho. */
   const [owners, setOwners] = useState<SectorOwner[]>([])
+  const [participants,setParticipants]=useState<SectorOwner[]>([])
   const [mySessionId, setMySessionId] = useState<string | null>(null)
   const ownersRef = useRef<SectorOwner[]>([])
   const sectorRef = useRef<SectorFilter>('ALL')
@@ -90,50 +103,45 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
 
   /* ---------- carregar e acompanhar ---------- */
   const refresh = useCallback(async () => {
-    const current = matchRef.current
-    if (!current) return
+    const current=matchRef.current
+    if(!current||refreshRef.current)return
+    refreshRef.current=true
     try {
-      const bundle = await fetchMatchBundle(current.id)
+      await outbox.refresh()
+      const receiptIds=outbox.current().receipts.map(e=>e.id)
+      const bundle=await fetchMatchBundle(current.id)
+      if(matchRef.current?.id!==current.id)return
+      const me=bundle.owners.find(o=>o.userId===userIdRef.current)
+      const snapshot={bundle,storedAt:Date.now(),offset:offsetRef.current??0,sessionId:me?.sessionId??null}
+      await outbox.saveSnapshot(snapshot,receiptIds)
+      const display=outbox.overlay(snapshot)
       setOnline(true)
-      const busy = pendingMatchOps(current.id) > 0
-      if (!busy) {
-        setMatch(bundle.match)
-        setPlayers(bundle.players)
+      setMatch(display.match);setPlayers(display.players)
+      const mine=sectorRef.current
+      const before=ownersRef.current.find(o=>o.scope===mine)
+      const currentOwner=bundle.owners.find(o=>o.scope===mine)
+      if(mine!=='ALL'&&before?.userId===userIdRef.current&&currentOwner&&currentOwner.userId!==userIdRef.current){
+        setSector('ALL');setToast('Outro observador assumiu seu setor. Confirme o setor antes de registrar.')
       }
-      // alguém assumiu o setor que era deste aparelho: volta para Todos e avisa
-      const mine = sectorRef.current
-      const before = ownersRef.current.find((o) => o.scope === mine)
-      const now = bundle.owners.find((o) => o.scope === mine)
-      if (mine !== 'ALL' && before?.userId === userIdRef.current && now && now.userId !== userIdRef.current) {
-        setSector('ALL')
-        setToast(`${now.userName || 'Outro observador'} assumiu o setor ${sectorLabel(mine)}. Você está em Todos.`)
-      }
-      ownersRef.current = bundle.owners
-      setOwners(bundle.owners)
-      const me = bundle.owners.find((o) => o.userId === userIdRef.current)
-      if (me) setMySessionId(me.sessionId)
-      if (bundle.match.status === 'finished' && !busy) setView('summary')
-      setServerEvents(bundle.events)
-      if (!busy) setLoadedMatchId(bundle.match.id)
-      const serverIds = new Set(bundle.events.map((e) => e.id))
-      // recusado pelo servidor não conta como registrado: sai da tela e aparece no aviso de recusados
-      const refused = new Set(rejectedItems(current.id).map((r) => r.eventId))
-      setLocalEvents((list) => [...list.filter((e) => !serverIds.has(e.id) && !refused.has(e.id)), ...queuedEvents(current.id).filter((e) => !serverIds.has(e.id))].filter((e, i, arr) => arr.findIndex((x) => x.id === e.id) === i))
-      setLocalUndos(queuedUndos())
-    } catch {
+      ownersRef.current=bundle.owners;setOwners(bundle.owners);setParticipants(bundle.participants);setMySessionId(me?.sessionId??null)
+      if(bundle.match.status==='finished')setView('summary')
+      setServerEvents(bundle.events);setLoadedMatchId(bundle.match.id)
+      const ids=new Set(bundle.events.map(e=>e.id))
+      setLocalEvents(outbox.queuedEvents().filter(e=>!ids.has(e.id)))
+      setLocalUndos(outbox.queuedUndos())
+    }catch(e){
       setOnline(false)
-    }
-    syncQueueState()
-  }, [])
+      if(e instanceof OutboxError)setStorageError(e.message)
+      if(e instanceof MatchReadError&&!e.temporary){setMySessionId(null);setToast('Acesso ou banco não confirmado. Registro bloqueado até atualização.')}
+    }finally{refreshRef.current=false;syncQueueState()}
+  },[outbox])
 
-  /** Reflete na tela o estado da fila: pendentes, recusados e armazenamento cheio. */
   function syncQueueState() {
-    setPending(pendingCount())
-    if (queueFull()) probeQueue()
-    setStorageFull(queueFull())
-    const current = matchRef.current
-    setRejected(current ? rejectedItems(current.id) : [])
+    setPending(outbox.pendingCount());setStorageFull(!!outbox.fault());setStorageError(outbox.fault())
+    setRejected(outbox.rejectedItems());setSealed(outbox.current().sealed)
+    setLocalEvents(outbox.queuedEvents());setLocalUndos(outbox.queuedUndos())
   }
+  useEffect(()=>outbox.subscribe(syncQueueState),[outbox])
 
   /** Remede o desvio do relógio contra o servidor. Falha de medição mantém o desvio anterior. */
   const remeasure = useCallback(async () => {
@@ -147,70 +155,72 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
     setOffset(result.offset)
   }, [])
 
-  /** Executa uma escrita na fila. Devolve false (e bloqueia a tela) se o armazenamento do aparelho estiver cheio. */
-  function safely(write: () => void): boolean {
-    try { write(); return true } catch (e) {
-      if (!(e instanceof QueueFullError)) throw e
-      setStorageFull(true)
-      setPending(pendingCount())
-      return false
-    }
+  /** UI only confirms a tap after the transaction commits. Compound writes persist together. */
+  async function persist(ops:QueueItem[]):Promise<boolean>{
+    if(writeRef.current||closingRef.current){setToast('Aguarde a confirmação do registro anterior.');return false}
+    writeRef.current=true;setWriting(true)
+    try{await outbox.enqueue(ops);syncQueueState();return true}
+    catch(e){setStorageError(e instanceof Error?e.message:String(e));setStorageFull(true);setToast('Registro NÃO salvo. Confira a mensagem e use a contingência.');return false}
+    finally{writeRef.current=false;setWriting(false)}
   }
 
-  useEffect(() => {
-    let alive = true
-    ;(async () => {
-      try {
-        const [sample, opened] = await Promise.all([measureOffset(), openMatch(teamId, category, eventRef.current)])
-        if (!alive) return
-        const diff = sample?.offset ?? 0
-        if (sample) { offsetRef.current = sample.offset; offsetLog.current = [sample] }
-        setOffset(diff)
-        let row = opened
-        if (!row.commanderUserId && !readOnly) {
-          const patch: MatchPatch = { commanderUserId: user.id, commanderName: user.name }
-          if (safely(() => updateMatch(row.id, patch, new Date(Date.now() + diff).toISOString()))) row = { ...row, ...patch }
+  useEffect(()=>{
+    let alive=true
+    ;(async()=>{
+      try{
+        await outbox.refresh()
+        let row:MatchRow
+        try{
+          const [sample,opened]=await Promise.all([measureOffset(),openMatch(teamId,category,eventRef.current)])
+          if(!alive)return
+          if(sample){offsetRef.current=sample.offset;offsetLog.current=[sample];setOffset(sample.offset)}
+          row=opened
+        }catch(e){
+          // A previously verified account/match/lineup can resume from local storage.
+          const cached=outbox.current().snapshot
+          if(!(e instanceof MatchReadError&&e.temporary)&&navigator.onLine)throw e
+          if(!cached||Date.now()-cached.storedAt>12*60*60*1000||cached.bundle.match.teamId!==teamId||cached.bundle.match.calendarEventId!==event.id||cached.bundle.match.category!==category)
+            throw e
+          if(!alive)return
+          const display=outbox.overlay(cached)
+          setMatch(display.match);matchRef.current=display.match;setPlayers(display.players)
+          setServerEvents(cached.bundle.events);setOwners(cached.bundle.owners);setParticipants(cached.bundle.participants);ownersRef.current=cached.bundle.owners
+          setMySessionId(cached.sessionId);setOffset(cached.offset);offsetRef.current=cached.offset
+          setLocalEvents(outbox.queuedEvents());setLocalUndos(outbox.queuedUndos())
+          setLoadedMatchId(display.match.id);setOnline(false);syncQueueState()
+          if(display.match.status==='finished')setView('summary')
+          return
         }
-        setMatch(row)
-        matchRef.current = row
-        if (row.status === 'finished') setView('summary')
+        if(!row.commanderUserId&&!readOnly){
+          const patch={commanderUserId:user.id,commanderName:user.name}
+          if(await persist([updateMatch(row.id,patch,new Date(Date.now()+(offsetRef.current??0)).toISOString())]))row={...row,...patch}
+        }
+        setMatch(row);matchRef.current=row
+        if(row.status==='finished')setView('summary')
         await refresh()
-        // retoma o setor que este aparelho cobria; se outro observador já está com ele, fica em Todos
-        if (alive && !readOnly && row.status !== 'finished') {
-          const wanted = sectorRef.current
-          try {
-            const claimed = await claimSector(row.id, wanted, user.name)
-            if (alive) setMySessionId(claimed.sessionId)
-          } catch (e) {
-            if (alive && e instanceof SectorTakenError) {
-              setSector('ALL')
-              setToast(`O setor ${sectorLabel(wanted)} está com ${e.holder}. Você está em Todos.`)
-              void claimSector(row.id, 'ALL', user.name).then((c) => alive && setMySessionId(c.sessionId)).catch(() => {})
-            }
-          }
+        if(alive&&!readOnly&&row.status!=='finished'){
+          try{const claimed=await claimSector(row.id,sectorRef.current,user.name);if(alive)setMySessionId(claimed.sessionId)}
+          catch(e){if(alive&&e instanceof SectorTakenError){setSector('ALL');setToast(e.message);try{const c=await claimSector(row.id,'ALL',user.name);if(alive)setMySessionId(c.sessionId)}catch{/* fail closed */}}}
           await refresh()
         }
-        if (alive && row.status === 'preparing' && row.commanderUserId === user.id) {
-        }
-      } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : 'Não foi possível abrir o jogo.')
-      }
+        if(alive)syncQueueState()
+      }catch(e){if(alive)setError(e instanceof Error?e.message:'Não foi possível abrir o jogo.')}
     })()
-    return () => { alive = false }
-  }, [teamId, category, event.id, user.id, user.name, readOnly, refresh])
+    return()=>{alive=false}
+  },[teamId,category,event.id,user.id,user.name,readOnly,refresh,outbox])
 
   useEffect(() => {
     const poll = window.setInterval(() => void refresh(), POLL_MS)
-    const flush = window.setInterval(() => { void flushQueue().then(() => syncQueueState()) }, 3000)
+    const flush = window.setInterval(() => { void outbox.refresh().then(()=>outbox.flushQueue()).then(syncQueueState).catch(syncQueueState) }, 3000)
     const tick = window.setInterval(() => setNow(Date.now()), 250)
     // o relógio do celular deriva durante o jogo: remede o desvio a cada minuto e a cada reconexão
     const clock = window.setInterval(() => void remeasure(), REMEASURE_MS)
-    const back = () => { setOnline(true); void remeasure(); void flushQueue().then(() => refresh()) }
+    const back = () => { setOnline(true); void remeasure(); void outbox.flushQueue().then(() => refresh()) }
     const off = () => setOnline(false)
     window.addEventListener('online', back)
     window.addEventListener('offline', off)
     return () => { window.clearInterval(poll); window.clearInterval(flush); window.clearInterval(tick); window.clearInterval(clock); window.removeEventListener('online', back); window.removeEventListener('offline', off) }
-  }, [refresh, remeasure])
+  }, [refresh, remeasure, outbox])
 
   useEffect(() => { sectorRef.current = sector; try { localStorage.setItem(`scouthouse_sector_${event.id}`, sector) } catch { /* ignora */ } }, [sector, event.id])
 
@@ -219,7 +229,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
    * Setor de outro observador: pergunta antes de tomar; os lances dele nesse setor passam a ser recusados.
    */
   async function chooseSector(next: SectorFilter) {
-    if (next === sector) return
+    if (next === sector || sealed || writing) return
     if (readOnly || !match || match.status === 'finished') { setSector(next); return }
     if (!online) { setToast('Sem conexão: não dá para trocar de setor agora.'); return }
     try {
@@ -245,7 +255,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   /* ---------- derivados ---------- */
   const events = useMemo(() => {
     const ids = new Set(serverEvents.map((e) => e.id))
-    return [...serverEvents, ...localEvents.filter((e) => !ids.has(e.id))]
+    return [...new Map([...serverEvents, ...localEvents.filter((e) => !ids.has(e.id))].map(e=>[e.id,e])).values()]
       .map((e) => (localUndos.has(e.id) && !e.deletedAt ? { ...e, deletedAt: localUndos.get(e.id) as string } : e))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
   }, [serverEvents, localEvents, localUndos])
@@ -260,7 +270,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   if (pending > 0 && pendingSince.current === null) pendingSince.current = now
   if (pending === 0) pendingSince.current = null
   const showPending = !online || (pending > 0 && pendingSince.current !== null && now - pendingSince.current > 4000)
-  const canRecord = Boolean(match) && !readOnly && match?.status !== 'finished' && !storageFull && !closing
+  const canRecord = Boolean(match && loadedMatchId===match.id && mySessionId && outbox.ready()) && !readOnly && match?.status !== 'finished' && !storageFull && !closing && !writing && !sealed
   const history = useMemo(() => activeEvents(events).filter((e) => e.kind !== 'period_start').sort((a, b) => b.createdAt.localeCompare(a.createdAt)), [events])
   const wholeSecond = Math.floor(seconds)
   const liveMinutes = useMemo(() => {
@@ -289,38 +299,31 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
     return { period: match.period, clockSeconds: seconds }
   }
 
-  function record(kind: EventKind, athleteId: string | null, at = stamp()) {
-    if (!match || closingRef.current || match.status==='finished') return null
-    let created: MatchEvent | null = null
-    // armazenamento cheio: o registro não entra (nem na tela) e os botões ficam bloqueados até a fila esvaziar
-    if (!safely(() => { created = recordEvent({ matchId: match.id, teamId, userId: user.id, userName: user.name, kind, athleteId, period: at.period, clockSeconds: at.clockSeconds, createdAt: serverIso(), sessionId: mySessionId }) }) || !created) return null
-    const event: MatchEvent = created
-    setLocalEvents((list) => [...list, event])
-    setPending(pendingCount())
-    return event
+  function eventOp(kind:EventKind,athleteId:string|null,at=stamp()){
+    if(!match)return null
+    return makeEvent({matchId:match.id,teamId,userId:user.id,userName:user.name,kind,athleteId,period:at.period,clockSeconds:at.clockSeconds,createdAt:serverIso(),sessionId:mySessionId})
   }
-
-  function tap(kind: PlayerAction | TeamAction, athleteId: string | null) {
-    if (!canRecord) return
-    // Recheck current field/sector/role at the write boundary, not only in the button.
-    if (isPlayerAction(kind)) { const player=onField.find(p=>p.athleteId===athleteId);if(!player||(sector!=='ALL'&&player.sector!==sector)||lockedBy(player)){setToast('Atleta indisponível para registro neste setor.');return} }
-    else if (!isCommander || athleteId!==null) return
-    if (!record(kind, athleteId)) return
-    const key = `${athleteId ?? 'team'}:${kind}`
-    setFlash(key)
-    window.setTimeout(() => setFlash((f) => (f === key ? '' : f)), 260)
-    try { navigator.vibrate?.(12) } catch { /* sem vibração */ }
+  async function tap(kind:PlayerAction|TeamAction,athleteId:string|null){
+    if(!canRecord)return
+    if(isPlayerAction(kind)){const player=onField.find(p=>p.athleteId===athleteId);if(!player||(sector!=='ALL'&&player.sector!==sector)||lockedBy(player)){setToast('Atleta indisponível para registro neste setor.');return}}
+    else if(!isCommander||athleteId!==null)return
+    const event=eventOp(kind,athleteId)
+    if(!event||!await persist([event.op]))return
+    setLocalEvents(list=>[...list,event.event])
+    const key=`${athleteId??'team'}:${kind}`;setFlash(key)
+    window.setTimeout(()=>setFlash(f=>f===key?'':f),260)
+    try{navigator.vibrate?.(12)}catch{/* sem vibração */}
   }
 
   /** Only undo the event actually displayed; never silently undo another observer's action. */
-  function undoSpecific(id:string) {
+  async function undoSpecific(id:string) {
     if(!canRecord)return
     const target=myEvents.find(e=>e.id===id)
     if(!target||localUndos.has(id))return
     const at=serverIso()
-    if(!safely(()=>undoEvent(target.id,at)))return
+    if(!await persist([undoEvent(target.id,at)]))return
     setLocalUndos(m=>new Map(m).set(target.id,at))
-    setPending(pendingCount())
+    setPending(outbox.pendingCount())
     setToast(`Desfeito: ${actionLabel(target.kind)}${target.athleteId?' · '+nameOf(target.athleteId):''}`)
     try{navigator.vibrate?.(8)}catch{/* sem vibração */}
   }
@@ -343,49 +346,34 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
     }
   }
 
-  function patchMatch(patch: MatchPatch): boolean {
-    if (!match || closingRef.current || match.status==='finished') return false
-    const at = serverIso()
-    if (!safely(() => updateMatch(match.id, patch, at))) return false
-    setMatch({ ...match, ...patch, updatedAt: at })
-    setPending(pendingCount())
+  async function patchMatch(patch:MatchPatch,extra:QueueItem[]=[],newEvents:MatchEvent[]=[]):Promise<boolean>{
+    if(!match||!canRecord||closingRef.current||match.status==='finished')return false
+    const at=serverIso()
+    if(!await persist([...extra,updateMatch(match.id,patch,at)]))return false
+    setMatch(m=>m?{...m,...patch,updatedAt:at}:m)
+    if(newEvents.length)setLocalEvents(list=>[...list,...newEvents])
     return true
   }
 
   const nameOf = (athleteId: string) => players.find((p) => p.athleteId === athleteId)?.athleteName ?? athletes.find((a) => a.id === athleteId)?.name ?? '—'
-
-  /* ---------- cronômetro (comando) ---------- */
-  function startPeriod(period: Period) {
-    if (!match) return
-    if (period === 1 && players.filter((p) => p.starter).length === 0) { setToast('Monte a relação com pelo menos 1 titular'); setView('lineup'); return }
-    if (!record('period_start', null, { period, clockSeconds: 0 })) return
-    patchMatch({ status: 'live', phase: period === 1 ? 'first' : 'second', period, clockRunning: true, clockStartedAt: serverIso(), clockBaseSeconds: 0 })
+  function startPeriod(period:Period){
+    if(!match||!isCommander)return
+    if(period===1&&!players.some(p=>p.starter)){setToast('Monte a relação com pelo menos 1 titular');setView('lineup');return}
+    const e=eventOp('period_start',null,{period,clockSeconds:0})
+    if(e)void patchMatch({status:'live',phase:period===1?'first':'second',period,clockRunning:true,clockStartedAt:serverIso(),clockBaseSeconds:0},[e.op],[e.event])
   }
-  function pause() { patchMatch({ clockRunning: false, clockStartedAt: null, clockBaseSeconds: seconds }) }
-  function resume() { patchMatch({ clockRunning: true, clockStartedAt: serverIso(), clockBaseSeconds: seconds }) }
-  function endPeriod() {
-    if (!match) return
-    const period = match.period
-    if (!window.confirm(`Encerrar o ${period === 1 ? '1º' : '2º'} tempo em ${formatClock(seconds)}?`)) return
-    if (!record('period_end', null, { period, clockSeconds: seconds })) return
-    patchMatch({ phase: period === 1 ? 'break' : 'done', clockRunning: false, clockStartedAt: null, clockBaseSeconds: seconds })
+  function pause(){if(isCommander)void patchMatch({clockRunning:false,clockStartedAt:null,clockBaseSeconds:seconds})}
+  function resume(){if(isCommander)void patchMatch({clockRunning:true,clockStartedAt:serverIso(),clockBaseSeconds:seconds})}
+  function endPeriod(){
+    if(!match||!isCommander)return
+    const period=match.period
+    if(!window.confirm(`Encerrar o ${period===1?'1º':'2º'} tempo em ${formatClock(seconds)}?`))return
+    const e=eventOp('period_end',null,{period,clockSeconds:seconds})
+    if(e)void patchMatch({phase:period===1?'break':'done',clockRunning:false,clockStartedAt:null,clockBaseSeconds:seconds},[e.op],[e.event])
   }
-  function adjustClock(total: number) {
-    if (!match) return
-    patchMatch({ clockBaseSeconds: Math.max(0, total), clockStartedAt: match.clockRunning ? serverIso() : null })
-  }
-  function resetClock() {
-    if (!match) return
-    if (!window.confirm(`Zerar o cronômetro do ${match.period === 1 ? '1º' : '2º'} tempo? As ações já registradas não mudam.`)) return
-    patchMatch({ clockBaseSeconds: 0, clockStartedAt: match.clockRunning ? serverIso() : null })
-  }
-
-  function takeCommand() {
-    if (readOnly) return
-    if (!window.confirm(`Assumir o comando do jogo${match?.commanderName ? ` (hoje com ${match.commanderName})` : ''}?`)) return
-    patchMatch({ commanderUserId: user.id, commanderName: user.name })
-    setToast('Você comanda o jogo')
-  }
+  function adjustClock(total:number){if(match&&isCommander)void patchMatch({clockBaseSeconds:Math.max(0,total),clockStartedAt:match.clockRunning?serverIso():null})}
+  function resetClock(){if(match&&isCommander&&window.confirm('Zerar o cronômetro? As ações já registradas não mudam.'))void patchMatch({clockBaseSeconds:0,clockStartedAt:match.clockRunning?serverIso():null})}
+  async function takeCommand(){if(readOnly||!online)return;if(!window.confirm('Assumir o comando do jogo?'))return;if(await patchMatch({commanderUserId:user.id,commanderName:user.name}))setToast('Você comanda o jogo')}
 
   /* ---------- disciplina ---------- */
   const cards = useMemo(() => {
@@ -400,38 +388,36 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
     return map
   }, [events])
 
-  function giveCard(kind: 'cartao_amarelo' | 'cartao_vermelho' | 'impedimento', athleteId: string | null) {
-    if (!match || !canRecord) return
+  async function giveCard(kind: 'cartao_amarelo' | 'cartao_vermelho' | 'impedimento', athleteId: string | null) {
+    if (!match || !canRecord || !isCommander) return
     if (athleteId && cards.get(athleteId)?.red) { setToast('Atleta já expulso.'); return }
     const at = stamp()
-    if (!record(kind, athleteId, at)) return
+    const e=eventOp(kind,athleteId,at);if(!e)return
     const secondYellow = kind === 'cartao_amarelo' && athleteId !== null && (cards.get(athleteId)?.yellow ?? 0) === 1
     const expelled = athleteId !== null && (kind === 'cartao_vermelho' || secondYellow)
-    if (expelled && athleteId) {
-      const next = players.map((p) => (p.athleteId === athleteId ? { ...p, onField: false } : p))
-      setPlayers(next)
-      safely(() => saveLineup(match.id, teamId, next.filter((p) => p.athleteId === athleteId), serverIso()))
-    }
+    const next=expelled&&athleteId?players.map(p=>p.athleteId===athleteId?{...p,onField:false}:p):players
+    if(!await persist(expelled?[e.op,saveLineup(match.id,teamId,next.filter(p=>p.athleteId===athleteId),serverIso())]:[e.op]))return
+    setLocalEvents(list=>[...list,e.event]);setPlayers(next)
     const who = athleteId ? nameOf(athleteId) : 'sem atleta'
     setToast(`${minuteLabel(at.period, at.clockSeconds)} · ${secondYellow ? '2º amarelo, expulso: ' : kind === 'cartao_vermelho' ? 'vermelho: ' : kind === 'cartao_amarelo' ? 'amarelo: ' : 'impedimento: '}${who}`)
     setCardAthlete('')
   }
 
   /* ---------- substituição ---------- */
-  function substitute(outId: string, inId: string) {
-    if (!match) return
+  async function substitute(outId: string, inId: string) {
+    if (!match||!canRecord||!isCommander) return
     if (cards.get(outId)?.red || cards.get(inId)?.red) { setToast('Atleta expulso não participa de substituição.'); return }
     const at = stamp()
-    if (!record('sub_out', outId, at) || !record('sub_in', inId, at)) return
+    const a=eventOp('sub_out',outId,at),b=eventOp('sub_in',inId,at);if(!a||!b)return
     const next = players.map((p) => (p.athleteId === outId ? { ...p, onField: false } : p.athleteId === inId ? { ...p, onField: true } : p))
-    setPlayers(next)
-    safely(() => saveLineup(match.id, teamId, next.filter((p) => p.athleteId === outId || p.athleteId === inId), serverIso()))
+    if(!await persist([a.op,b.op,saveLineup(match.id,teamId,next.filter(p=>p.athleteId===outId||p.athleteId===inId),serverIso())]))return
+    setLocalEvents(list=>[...list,a.event,b.event]);setPlayers(next)
     setToast(`${minuteLabel(at.period, at.clockSeconds)} · sai ${nameOf(outId)}, entra ${nameOf(inId)}`)
   }
 
   /* ---------- relação ---------- */
-  function saveRelation(choices: Map<string, LineupPick>, savePositions: boolean) {
-    if (!match || closingRef.current || match.status==='finished') return
+  async function saveRelation(choices: Map<string, LineupPick>, savePositions: boolean) {
+    if (!match || !canRecord || !isCommander || closingRef.current || match.status==='finished') return
     const started = match.phase !== 'pre'
     const kept: MatchPlayer[] = []
     for (const athlete of athletes) {
@@ -446,7 +432,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
     }
     if (!kept.some((p) => p.starter)) { setToast('Marque pelo menos 1 titular'); return }
     const removed = players.filter((p) => !kept.some((k) => k.athleteId === p.athleteId) && !(started && p.onField)).map((p) => p.athleteId)
-    if (!safely(() => { saveLineup(match.id, teamId, kept, serverIso()); removeFromLineup(match.id, removed) })) return
+    if (!await persist([saveLineup(match.id,teamId,kept,serverIso()),...(removed.length?[removeFromLineup(match.id,removed)]:[])]))return
     if (savePositions && onPositions) {
       const codes: Record<string, string> = {}
       for (const a of athletes) { const pick = choices.get(a.id); const code = pick?.slot ? slotPosition(pick.slot) : null; if (code && !a.positions.trim()) codes[a.id] = code }
@@ -459,13 +445,14 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
 
   /* ---------- finalizar ---------- */
   async function finishMatch() {
-    if (!match || !isCommander || readOnly || match.status==='finished' || closingRef.current) return
-    if(!online||storageFull||pendingCount()>0||rejectedItems(match.id).length>0){setToast('Antes de finalizar, sincronize os registros e resolva as recusas deste aparelho.');return}
-    if (!window.confirm('Confirme que TODOS os observadores sincronizaram ou comunicaram suas pendências. Lances que chegarem após o fechamento ficarão em revisão, sem alterar os números oficiais. Encerrar?')) return
+    if (!match || !isCommander || readOnly || match.status==='finished' || closingRef.current || writeRef.current) return
+    if(!online||storageFull||outbox.pendingCount()>0||outbox.rejectedItems().length>0){setToast('Antes de finalizar, sincronize os registros e resolva as recusas deste aparelho.');return}
+    if (!window.confirm('Encerrar partida? O banco exige a confirmação dos demais observadores.'))return
     closingRef.current=true;setClosing(true);setCloseError('')
     try {
-      const flush=await flushQueue()
-      if(flush.failed || pendingCount()>0 || rejectedItems(match.id).length>0) throw new Error('Ainda há registros não sincronizados neste aparelho.')
+      await outbox.refresh();const flush=await outbox.flushQueue();await outbox.refresh()
+      if(flush.failed || outbox.pendingCount()>0 || outbox.rejectedItems().length>0) throw new Error('Ainda há registros não sincronizados neste aparelho.')
+      await outbox.seal()
       const fresh=await fetchCloseSnapshot(match.id)
       if(fresh.match.commanderUserId!==user.id) throw new Error('O comando mudou de aparelho. Atualize antes de encerrar.')
       if(fresh.match.status==='finished') {await refresh();setView('summary');return}
@@ -475,14 +462,14 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
       const sessions=buildSessions(fresh.match,fresh.players,all)
       const confirmed=await closeMatchAtomically(fresh,sessions,endId,closeSeconds)
       onSessions(confirmed)
-      setMatch({...fresh.match,status:'finished',phase:'done',clockRunning:false,clockStartedAt:null,clockBaseSeconds:closeSeconds,atomicCloseVersion:1})
+      const closed:MatchRow={...fresh.match,status:'finished',phase:'done',clockRunning:false,clockStartedAt:null,clockBaseSeconds:closeSeconds,atomicCloseVersion:1};matchRef.current=closed;setMatch(closed)
       setPlayers(fresh.players);setServerEvents(all);setLoadedMatchId(fresh.match.id);setLocalEvents([]);setLocalUndos(new Map())
       setView('summary');setToast('Jogo e sessões confirmados pelo servidor.')
       await refresh()
     } catch (err) {
       setCloseError(err instanceof Error?err.message:'Encerramento não confirmado. Atualize antes de tentar novamente.')
       await refresh()
-    } finally {closingRef.current=false;setClosing(false);syncQueueState()}
+    } finally {if(matchRef.current?.status!=='finished')try{const check=await fetchCloseSnapshot(match.id);if(check.match.status!=='finished')await outbox.unseal()}catch{/* stay sealed until verified */}closingRef.current=false;setClosing(false);syncQueueState()}
   }
 
   function buildSessions(finalMatch:MatchRow,finalPlayers:MatchPlayer[],all: MatchEvent[]): SessionRecord[] {
@@ -505,6 +492,25 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
       })
   }
 
+  async function changeObserverReady(ready:boolean){
+    if(!match||!online||writeRef.current||closingRef.current||readOnly)return
+    writeRef.current=true;setWriting(true)
+    try{
+      if(ready){await outbox.flushQueue();await outbox.refresh();await outbox.seal();await confirmObserver(match.id,true);setToast('Sincronização confirmada. Registro pausado.')}
+      else{await confirmObserver(match.id,false);await outbox.unseal();setToast('Registro retomado.')}
+      await refresh()
+    }catch(e){setToast(e instanceof Error?e.message:String(e))}
+    finally{writeRef.current=false;setWriting(false);syncQueueState()}
+  }
+
+  async function exportPending(){
+    try{
+      await outbox.refresh()
+      const state=outbox.current()
+      downloadBlob(`scout-pendencias-${event.id}.json`,new Blob([JSON.stringify({version:1,matchId:match?.id,pending:state.pending,rejected:state.rejected,receipts:state.receipts},null,2)],{type:'application/json'}))
+      setToast('Cópia local exportada. Guarde em lugar seguro na comissão.')
+    }catch(e){setToast(e instanceof Error?e.message:String(e))}
+  }
   /* ---------- telas ---------- */
   if (error) {
     return <div className="live-shell"><div className="live-error"><AlertTriangle size={20} /><strong>Não foi possível abrir o jogo</strong><p>{error}</p><button className="secondary-button" onClick={onClose} type="button">Voltar</button></div></div>
@@ -523,7 +529,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
   const running = match.clockRunning
 
   const lastOwn=myEvents[myEvents.length-1]??null
-  const finishBlocked=closing||!online||pending>0||storageFull||rejected.length>0||match.phase==='pre'
+  const finishBlocked=closing||writing||!online||pending>0||storageFull||rejected.length>0||match.phase==='pre'||participants.some(o=>o.userId!==user.id&&!o.confirmedAt)
   const inPlay = match.phase === 'first' || match.phase === 'second'
   const periodText = inPlay ? (match.period === 1 ? '1ºT' : '2ºT') : PHASE_LABEL[match.phase]
   const filtered = (list: MatchPlayer[]) => list.filter((p) => sector === 'ALL' || p.sector === sector).sort(byTacticalOrder)
@@ -573,7 +579,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
         <div className="live-alert error" role="alert">
           <AlertTriangle size={18} />
           <div>
-            <strong>Armazenamento deste aparelho cheio</strong>
+            <strong>Armazenamento local indisponível</strong><p>{storageError}</p>
             <p>{pending} {pending === 1 ? 'registro aguarda' : 'registros aguardam'} envio. Novos registros estão bloqueados para não perder nenhum. Conecte à internet e espere a fila esvaziar.</p>
           </div>
         </div>
@@ -586,10 +592,10 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
             <p>Não entraram no jogo. Continuam guardados neste aparelho até você reenviar ou descartar.</p>
             <ul className="live-rejected">
               {rejected.map((r) => (
-                <li key={`${r.index}-${r.at}`}>
+                <li key={`${r.id}-${r.at}`}>
                   <span><b>{r.event ? `${actionLabel(r.event.kind)}${r.event.athleteId ? ` · ${nameOf(r.event.athleteId)}` : ''} · ${minuteLabel(r.event.period, r.event.clockSeconds)}` : r.label}</b><small>Motivo: {r.reason}</small></span>
-                  <button className="link-button" onClick={() => { retryRejected(r.index); syncQueueState() }} type="button">Tentar de novo</button>
-                  <button className="link-button danger" onClick={() => { if (window.confirm('Descartar este registro de vez? Ele não entra no jogo.')) { discardRejected(r.index); syncQueueState() } }} type="button">Descartar</button>
+                  <button className="link-button" onClick={() => { void outbox.retryRejected(r.id).then(syncQueueState).catch(syncQueueState) }} type="button">Tentar de novo</button>
+                  <button className="link-button danger" onClick={() => { if (window.confirm('Descartar este registro de vez? Ele não entra no jogo.')) { void outbox.discardRejected(r.id).then(syncQueueState).catch(syncQueueState) } }} type="button">Descartar</button>
                 </li>
               ))}
             </ul>
@@ -600,6 +606,11 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
         <p className="live-note"><AlertTriangle size={15} /> O relógio deste aparelho mudou {Math.abs(Math.round(clockJump / 1000))} s em relação ao servidor. Os horários seguem corrigidos pelo servidor. <button className="link-button" onClick={() => setClockJump(0)} type="button">Entendi</button></p>
       )}
 
+      {!readOnly && match.status!=='finished' && <div className="live-note" role="status">
+        {writing?'Gravando no aparelho…':sealed?'Registro pausado para confirmação.':'Cada lance só aparece após gravação local.'}{!offlineShell&&<span> Retomada após recarga ainda não preparada neste navegador.</span>}{persistentStorage===false&&<button className="link-button" type="button" onClick={async()=>{try{const ok=await navigator.storage.persist();setPersistentStorage(ok);if(!ok)setToast('O navegador não garantiu retenção. Não limpe os dados e exporte as pendências.')}catch{setToast('Retenção persistente não disponível.')}}}>Proteger dados locais</button>}{(pending>0||rejected.length>0)&&<button className="link-button" onClick={()=>void exportPending()} type="button">Exportar pendências</button>}
+        {!isCommander && <><button type="button" className="secondary-button compact" disabled={writing||!online||pending>0||rejected.length>0||storageFull} onClick={()=>void changeObserverReady(true)}>Confirmar sincronização</button>{sealed&&<button type="button" className="secondary-button compact" disabled={writing||!online} onClick={()=>void changeObserverReady(false)}>Retomar registro</button>}</>}
+        {isCommander&&sealed&&<button className="secondary-button compact" disabled={!online||writing||closing} onClick={async()=>{try{const check=await fetchCloseSnapshot(match.id);if(check.match.status!=='finished')await outbox.unseal();await refresh()}catch{setToast('Não foi possível confirmar o estado do jogo.')}}}>Retomar após conferência</button>}{isCommander&&<span>{participants.filter(o=>o.userId!==user.id&&o.confirmedAt).length}/{participants.filter(o=>o.userId!==user.id).length} observadores confirmados</span>}
+      </div>}
       {readOnly && <p className="live-note">Seu acesso é só de leitura: você acompanha, mas não registra ações.</p>}
 
       {view === 'lineup' && isCommander && (
