@@ -219,9 +219,11 @@ try{
  const pdfPath=join(process.env.SCOUT_SCREENSHOT_DIR||dist,'postmatch-demo.pdf')
  const pdf=await page.pdf({path:pdfPath,preferCSSPageSize:true,printBackground:true})
  assert.equal(pdf.subarray(0,4).toString(),'%PDF')
+ const media=pdf.toString('latin1').match(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/);assert.ok(media&&Number(media[1])>Number(media[2]),'relatório deve ser paisagem')
  if(process.env.SCOUT_SCREENSHOT_DIR){const txt=execFileSync('pdftotext',[pdfPath,'-'],{encoding:'utf8'});for(const token of ['Relatório de jogo','Desempenho individual','Atleta L','Revisão pendente','100,0%'])assert.ok(txt.includes(token),token)}
  await report.getByRole('button',{name:'Fechar relatório pós-jogo'}).click()
  assert.equal(await report.count(),0)
+ const otherPdf=await page.pdf({preferCSSPageSize:true});const otherBox=otherPdf.toString('latin1').match(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/);assert.ok(otherBox&&Number(otherBox[1])<Number(otherBox[2]),'a orientação dos outros relatórios não deve mudar')
  assert.deepEqual(errors,[])
  console.log('LIVE QUICK OK: entrada pelo calendário, titular escolhido, setor bloqueado, ações e placar, desfazer específico, painel completo, fila offline/reabertura/reconexão, resposta perdida, atualização sem efeito rejeitada, confirmação de observador, resumo parcial, snapshot obsoleto recusado, fechamento confirmado, lance tardio em revisão, relatório de snapshot confirmado, falha e retomada, CSV e PDF.')
 }finally{await browser.close();rmSync(dist,{recursive:true,force:true})}

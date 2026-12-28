@@ -27,6 +27,7 @@ export function PostMatchReport({match,clubName,onClose}:{match:MatchRow;clubNam
  const copy=async()=>{if(!report)return;try{await navigator.clipboard.writeText(reportPlainText(report));setMessage('Texto copiado. Revise antes de compartilhar.')}catch{setMessage('Não foi possível copiar; use o CSV ou a impressão.')}}
  const csv=()=>report&&downloadBlob('ScoutHouse-pos-jogo-'+report.date+'.csv',new Blob([reportCsv(report)],{type:'text/csv;charset=utf-8'}))
  return createPortal(<dialog className="postmatch-overlay" ref={dialog} aria-labelledby="postmatch-title" onCancel={e=>{e.preventDefault();onClose()}}>
+   <style media="print">{'@page { size: A4 landscape; margin: 11mm; }'}</style>
    <div className="postmatch-toolbar"><div><strong id="postmatch-title">Relatório pós-jogo</strong><small>Somente comissão técnica</small></div><button className="icon-button" type="button" onClick={onClose} aria-label="Fechar relatório pós-jogo"><X size={20}/></button></div>
    {loading&&<p className="postmatch-state" role="status">Conferindo os registros do servidor…</p>}
    {error&&<div className="postmatch-state" role="alert"><strong>Relatório não emitido</strong><p>{error}</p><button className="secondary-button" onClick={()=>setAttempt(n=>n+1)} type="button">Tentar obter relatório</button></div>}
