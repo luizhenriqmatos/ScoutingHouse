@@ -15,6 +15,7 @@ type Props = {
   sessions: SessionRecord[]
   /** Compromisso de onde o treinador veio. Com ele, a tela abre já recortada nesse evento. */
   event?: Pick<CalendarEvent, 'title' | 'date' | 'type' | 'mdTag'> | null
+  readOnly?: boolean
   onEdit: (session: SessionRecord) => void
   onDelete: (session: SessionRecord) => void
 }
@@ -23,7 +24,7 @@ const PERIODS: Array<[PeriodPreset, string]> = [['30', 'Últimos 30 dias'], ['7'
 
 const formatDay = (iso: string) => iso.split('-').reverse().slice(0, 2).join('/')
 
-export function PerformanceTab({ category, athletes, sessions, event, onEdit, onDelete }: Props) {
+export function PerformanceTab({ category, athletes, sessions, event, readOnly, onEdit, onDelete }: Props) {
   const today = toIso(new Date())
   // Vindo de um evento: abre no tipo de scout que o evento tem (jogo, ou finalização se só houver treino)
   const [mode, setMode] = useState<ScoutMode>(() => {
@@ -310,8 +311,10 @@ export function PerformanceTab({ category, athletes, sessions, event, onEdit, on
                       {finishingRates(sumFinishing([session])).slice(0, 2).map((r) => <RateCell key={r.key} rate={r} />)}
                     </>}
                     <td className="row-actions">
-                      <button className="icon-button" onClick={() => onEdit(session)} type="button" aria-label={`Editar sessão de ${session.athleteName}`}><Pencil size={14} /></button>
-                      <button className="icon-button danger" onClick={() => onDelete(session)} type="button" aria-label={`Excluir sessão de ${session.athleteName}`}><Trash2 size={14} /></button>
+                      {session.matchId || session.id.startsWith('match-') ? <small title="Sessão vinculada à partida; solicite revisão da comissão.">Jogo ao vivo · protegido</small> : !readOnly && <>
+                        <button className="icon-button" onClick={() => onEdit(session)} type="button" aria-label={`Editar sessão de ${session.athleteName}`}><Pencil size={14} /></button>
+                        <button className="icon-button danger" onClick={() => onDelete(session)} type="button" aria-label={`Excluir sessão de ${session.athleteName}`}><Trash2 size={14} /></button>
+                      </>}
                     </td>
                   </tr>
                 )
