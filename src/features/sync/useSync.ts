@@ -187,7 +187,7 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
     if (!session) { setTeam(null); setClubsLoaded(false); setStatus('signed-out'); return }
     let cancelled = false
     ;(async () => {
-      if (saved.current.userId && saved.current.userId !== session.user.id) persist({ userId: session.user.id, teamId: '', pushed: {}, pushedTeamName: '', clubs: [] })
+      if (saved.current.userId && saved.current.userId !== session.user.id) {persist({ userId: session.user.id, teamId: '', pushed: {}, pushedTeamName: '', clubs: [] });setClubs([]);setTeam(null);dataRef.current=emptyAppData('');setData(()=>dataRef.current)}
       else persist({ userId: session.user.id })
       let joined = ''
       if (pendingInvite) {
@@ -197,7 +197,7 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
       }
       const list = await refreshClubs()
       if (cancelled) return
-      setStatus('synced')
+      if (navigator.onLine) setStatus(previous=>previous==='offline'||previous==='error'?previous:'synced')
       if (joined) enterClub(joined, list)
     })()
     return () => { cancelled = true }

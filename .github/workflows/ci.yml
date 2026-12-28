@@ -52,4 +52,5 @@ jobs:
       - run: pnpm test:site:browser
       - run: pnpm test:load:browser
       - run: pnpm test:live:browser
+      - run: pnpm test:offline:browser
 

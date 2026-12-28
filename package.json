@@ -14,7 +14,8 @@
     "test:live:browser": "node tests/live_quick_browser.mjs",
     "test:live:sql": "node tests/live_close_sql.mjs",
     "test:ops": "node --test tests/deploy_env.test.mjs",
-    "test:preflight": "node tests/preflight_sql.mjs"
+    "test:preflight": "node tests/preflight_sql.mjs",
+    "test:offline:browser": "node tests/durable_queue_browser.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.0",

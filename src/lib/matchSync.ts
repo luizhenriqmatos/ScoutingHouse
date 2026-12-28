@@ -4,12 +4,13 @@
  * e é reenviado quando a rede volta (o id do evento é gerado no aparelho, então reenviar não duplica).
  * Leitura: a tela busca jogo + relação + eventos a cada 5 s.
  */
-import { supabase } from './supabase'
+import { supabase,publicSupabaseConfig } from './supabase'
 import { rowSession, sessionRow } from './sync'
 import type { CalendarEvent, CategoryId, Foot, SessionRecord } from '../types'
 import type { ClockState, EventKind, LineupPlayer, MatchEvent, Period, Phase, Sector, SectorOwner } from './match'
 import type { OffsetSample } from './clock'
-import { createQueue, type QueueItem, type RejectedItem, type SendFailure } from './matchQueue'
+import {classifyFailure,type QueueItem,type SendFailure} from './matchQueue'
+import { createDurableMatchQueue, OutboxError } from './durableMatchQueue'
 import { fetchAll } from './paging'
 
 export type MatchRow = ClockState & {
@@ -32,8 +33,6 @@ export type MatchPlayer = LineupPlayer & { positions: string; dominantFoot: Foot
 
 export type MatchPatch = Partial<Pick<MatchRow, 'status' | 'phase' | 'period' | 'clockRunning' | 'clockStartedAt' | 'clockBaseSeconds' | 'opponentGoals' | 'commanderUserId' | 'commanderName' | 'sessionsGeneratedAt'>>
 
-const QUEUE_KEY = 'actionlog_match_queue_v1'
-const REJECTED_KEY = 'actionlog_match_rejected_v1'
 
 const toMatch = (r: Record<string, unknown>): MatchRow => ({
   id: String(r.id), teamId: String(r.team_id), category: r.category as CategoryId, calendarEventId: String(r.calendar_event_id),
@@ -77,7 +76,7 @@ export async function measureOffset(): Promise<OffsetSample | null> {
   if (!supabase) return null
   try {
     const t0 = Date.now()
-    const { data, error } = await supabase.rpc('server_now')
+    const { data, error } = await supabase.rpc('server_now').abortSignal(AbortSignal.timeout(6000))
     const t1 = Date.now()
     if (error || !data) return null
     const server = Date.parse(String(data))
@@ -88,16 +87,21 @@ export async function measureOffset(): Promise<OffsetSample | null> {
 }
 
 /* ---------- abrir / ler ---------- */
+export class MatchReadError extends Error {
+  constructor(message:string,public temporary:boolean){super(message);this.name='MatchReadError'}
+}
+const readError=(status:number|undefined,message:string)=>new MatchReadError(message,classifyFailure({status:status??0,message})==='transient'&&status!==401)
+
 
 export async function openMatch(teamId: string, category: CategoryId, event: CalendarEvent): Promise<MatchRow> {
-  if (!supabase) throw new Error('Sem conexão com o servidor.')
-  const { error } = await supabase.from('matches').upsert(
+  if (!supabase || navigator.onLine===false) throw new MatchReadError('Sem conexão com o servidor.',true)
+  const { error,status } = await supabase.from('matches').upsert(
     { team_id: teamId, category, calendar_event_id: event.id, opponent: event.opponent || event.title, match_date: event.date },
     { onConflict: 'team_id,calendar_event_id', ignoreDuplicates: true },
-  )
-  if (error && !/duplicate/i.test(error.message)) throw new Error(error.message)
-  const { data, error: readError } = await supabase.from('matches').select('*').eq('team_id', teamId).eq('calendar_event_id', event.id).single()
-  if (readError || !data) throw new Error(readError?.message ?? 'Jogo não encontrado.')
+  ).abortSignal(AbortSignal.timeout(8000))
+  if (error && !/duplicate/i.test(error.message)) throw readError(status,error.message)
+  const { data, error: err,status:readStatus } = await supabase.from('matches').select('*').eq('team_id', teamId).eq('calendar_event_id',event.id).abortSignal(AbortSignal.timeout(8000)).single()
+  if(err||!data)throw readError(readStatus,err?.message??'Jogo não encontrado.')
   return toMatch(data)
 }
 
@@ -108,20 +112,25 @@ export async function fetchMatchBundle(matchId: string) {
   const page = (table: string, order: string[]) => fetchAll<Record<string, unknown>>(table, async (from, to) => {
     let query = client.from(table).select('*', { count: 'exact' }).eq('match_id', matchId)
     for (const column of order) query = query.order(column, { ascending: true })
-    const { data, count, error } = await query.range(from, to)
-    if (error) throw new Error(error.message)
+    const { data, count, error,status } = await query.range(from,to).abortSignal(AbortSignal.timeout(8000))
+    if(error)throw readError(status,error.message)
     return { rows: (data ?? []) as Array<Record<string, unknown>>, total: count }
   })
   const [m, p, e, o] = await Promise.all([
-    client.from('matches').select('*').eq('id', matchId).single(),
+    client.from('matches').select('*').eq('id', matchId).abortSignal(AbortSignal.timeout(8000)).single(),
     page('match_players', ['athlete_id']),
     page('match_events', ['created_at', 'id']),
-    client.from('sessao_registro').select('id,user_id,user_name,escopo').eq('match_id', matchId).is('fim', null),
+    client.from('sessao_registro').select('id,user_id,user_name,escopo,sync_confirmed_at,fim').eq('match_id',matchId).abortSignal(AbortSignal.timeout(8000)),
   ])
-  if (m.error) throw new Error(m.error.message)
-  // donos de setor: se a tabela ainda não existir (banco antigo), segue sem eles
-  const owners = o.error ? [] : (o.data ?? []).map((r) => ({ sessionId: String(r.id), userId: String(r.user_id), userName: String(r.user_name ?? ''), scope: r.escopo as Sector | 'ALL' }))
-  return { match: toMatch(m.data), players: p.map(toPlayer), events: e.map(toEvent), owners }
+  if(m.error||!m.data)throw readError(m.status,m.error?.message??'Jogo indisponível.')
+  // A schema or authorization error cannot be misrepresented as an empty group.
+  if(o.error)throw readError(o.status,'Não foi possível conferir os observadores: '+o.error.message)
+  const toOwner=(r:Record<string,unknown>):SectorOwner=>({sessionId:String(r.id),userId:String(r.user_id),userName:String(r.user_name??''),scope:r.escopo as Sector|'ALL',confirmedAt:typeof r.sync_confirmed_at==='string'?r.sync_confirmed_at:null})
+  const rows=o.data??[]
+  const owners=rows.filter(r=>!r.fim).map(toOwner)
+  const participantMap=new Map<string,SectorOwner>()
+  for(const r of rows){const owner=toOwner(r),prior=participantMap.get(owner.userId);participantMap.set(owner.userId,{...owner,confirmedAt:prior&&!prior.confirmedAt?null:owner.confirmedAt})}
+  return {match:toMatch(m.data),players:p.map(toPlayer),events:e.map(toEvent),owners,participants:[...participantMap.values()]}
 }
 
 /** A single transactional snapshot; unlike the polling bundle, this is authoritative for closing. */
@@ -139,92 +148,104 @@ export async function closeMatchAtomically(snapshot: Awaited<ReturnType<typeof f
   return (data.sessions as Record<string,unknown>[]).map(rowSession)
 }
 
-/* ---------- fila ---------- */
-
-const memoryStorage = () => {
-  const map = new Map<string, string>()
-  return { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => { map.set(key, value) } }
+/* ---------- fila durável, isolada por conta/clube/evento ---------- */
+export type MatchBundle = Awaited<ReturnType<typeof fetchMatchBundle>>
+export type LocalMatchSnapshot = {bundle:MatchBundle; storedAt:number; offset:number; sessionId:string|null}
+export type RejectedView = { id:string; label:string; reason:string; at:string; eventId:string|null; event:MatchEvent|null }
+const OP_LABEL: Record<QueueItem['op'],string> = {event:'Ação',undo:'Desfazer',match:'Cronômetro / comando',players:'Relação',players_delete:'Retirada da relação'}
+export {OutboxError}
+export function matchOutbox(userId:string,teamId:string,eventId:string){
+  const queue=createDurableMatchQueue<LocalMatchSnapshot>(JSON.stringify([publicSupabaseConfig.url,userId,teamId,eventId]))
+  const items=()=>queue.current().pending.map(e=>e.item)
+  const overlayItems=()=>[...queue.current().receipts,...queue.current().pending].map(e=>e.item)
+  function pendingMatchOps(){return items().filter(q=>q.op==='match'||q.op==='players'||q.op==='players_delete').length}
+  function queuedEvents(){return overlayItems().filter((q):q is Extract<QueueItem,{op:'event'}>=>q.op==='event').map(q=>toEvent(q.row))}
+  function queuedUndos(){return new Map(overlayItems().filter((q):q is Extract<QueueItem,{op:'undo'}>=>q.op==='undo').map(q=>[q.id,q.deletedAt]))}
+  function rejectedItems():RejectedView[]{return queue.current().rejected.map(e=>({id:e.id,label:OP_LABEL[e.item.op],reason:e.reason,at:e.at,eventId:e.item.op==='event'?String(e.item.row.id):e.item.op==='undo'?e.item.id:null,event:e.item.op==='event'?toEvent(e.item.row):null}))}
+  async function flushQueue(){
+    if(!supabase||navigator.onLine===false)return {sent:0,rejected:0,failed:'offline'}
+    return queue.flush(async batch=>{
+      const {data,error}=await supabase!.auth.getSession()
+      if(error||data.session?.user.id!==userId)return {status:401,message:'Entre novamente com a conta que registrou os lances.'}
+      return sendBatch(batch)
+    })
+  }
+  async function enqueue(ops:QueueItem[]){await queue.enqueue(ops);void flushQueue()}
+  function overlay(snapshot:LocalMatchSnapshot){
+    let m=snapshot.bundle.match,players=[...snapshot.bundle.players]
+    for(const op of overlayItems()){
+      if(op.op==='match'&&op.id===m.id){
+        const update:Record<string,unknown>={}
+        const keys:Record<string,string>={status:'status',phase:'phase',period:'period',clock_running:'clockRunning',clock_started_at:'clockStartedAt',clock_base_seconds:'clockBaseSeconds',opponent_goals:'opponentGoals',commander_user_id:'commanderUserId',commander_name:'commanderName',sessions_generated_at:'sessionsGeneratedAt',updated_at:'updatedAt'}
+        for(const [key,val] of Object.entries(op.patch))if(keys[key])update[keys[key]]=val
+        m={...m,...update}
+      }else if(op.op==='players'){
+        for(const r of op.rows){const player=toPlayer(r);players=[...players.filter(p=>p.athleteId!==player.athleteId),player]}
+      }else if(op.op==='players_delete')players=players.filter(p=>!op.athleteIds.includes(p.athleteId))
+    }
+    return {...snapshot.bundle,match:m,players}
+  }
+  return {...queue,enqueue,flushQueue,pendingMatchOps,queuedEvents,queuedUndos,rejectedItems,overlay,
+    pendingCount:()=>items().length,
+    retryRejected:async(id:string)=>{await queue.retry(id);void flushQueue()},
+    discardRejected:queue.discard}
 }
-const queue = createQueue(typeof localStorage !== 'undefined' ? localStorage : memoryStorage(), { queue: QUEUE_KEY, rejected: REJECTED_KEY })
-const readQueue = () => queue.read()
-
-export { QueueFullError } from './matchQueue'
-export type { RejectedItem } from './matchQueue'
-
-export const pendingCount = () => readQueue().length
-/** Armazenamento do aparelho cheio: novos registros estão sendo recusados. */
-export const queueFull = () => queue.isFull()
-/** Confere se o armazenamento voltou a aceitar escrita. */
-export const probeQueue = () => queue.probe()
-export const pendingMatchOps = (matchId: string) => readQueue().filter((q) => (q.op === 'match' && q.id === matchId) || (q.op === 'players' && q.rows.some((r) => r.match_id === matchId)) || (q.op === 'players_delete' && q.matchId === matchId)).length
-
-/** Eventos ainda na fila (para a tela mostrar como já registrados). */
-export function queuedEvents(matchId: string): MatchEvent[] {
-  return readQueue().filter((q): q is Extract<QueueItem, { op: 'event' }> => q.op === 'event' && q.row.match_id === matchId).map((q) => toEvent(q.row))
-}
-export function queuedUndos(): Map<string, string> {
-  return new Map(readQueue().filter((q): q is Extract<QueueItem, { op: 'undo' }> => q.op === 'undo').map((q) => [q.id, q.deletedAt]))
-}
-
-/* ---------- recusados pelo servidor ---------- */
-
-export type RejectedView = { index: number; label: string; reason: string; at: string; eventId: string | null; event: MatchEvent | null }
-
-const OP_LABEL: Record<QueueItem['op'], string> = { event: 'Ação', undo: 'Desfazer', match: 'Cronômetro / comando', players: 'Relação', players_delete: 'Retirada da relação' }
-
-const belongsTo = (item: QueueItem, matchId: string) =>
-  item.op === 'event' ? item.row.match_id === matchId
-    : item.op === 'match' ? item.id === matchId
-      : item.op === 'players' ? item.rows.some((r) => r.match_id === matchId)
-        : item.op === 'players_delete' ? item.matchId === matchId
-          : true // desfazer só guarda o id do evento: aparece em qualquer jogo aberto
-
-/** Registros que o servidor recusou por regra. Continuam no aparelho até alguém reenviar ou descartar. */
-export function rejectedItems(matchId: string): RejectedView[] {
-  return queue.rejected()
-    .map((entry: RejectedItem, index: number) => ({ entry, index }))
-    .filter(({ entry }) => belongsTo(entry.item, matchId))
-    .map(({ entry, index }) => ({
-      index, label: OP_LABEL[entry.item.op], reason: entry.reason, at: entry.at,
-      eventId: entry.item.op === 'event' ? String(entry.item.row.id) : entry.item.op === 'undo' ? entry.item.id : null,
-      event: entry.item.op === 'event' ? toEvent({ ...entry.item.row, deleted_at: null }) : null,
-    }))
-}
-export const retryRejected = (index: number) => { const ok = queue.retryRejected(index); if (ok) void flushQueue(); return ok }
-export const discardRejected = (index: number) => queue.discardRejected(index)
-
-function enqueue(item: QueueItem) {
-  queue.enqueue(item) // lança QueueFullError se o armazenamento estiver cheio
-  void flushQueue()
-}
-
-let flushing: Promise<{ sent: number; rejected: number; failed: string }> | null = null
-
+const fail=(status:number,message:string):SendFailure=>({status,message})
+const sameInstant=(a:unknown,b:unknown)=>typeof a==='string'&&typeof b==='string'&&Date.parse(a)===Date.parse(b)
+const equalField=(key:string,actual:unknown,expected:unknown)=>key.endsWith('_at')?actual===expected||sameInstant(actual,expected):actual===expected
 async function sendBatch(batch: QueueItem[]): Promise<SendFailure | null> {
-  if (!supabase) return { status: 0, message: 'offline' }
-  const item = batch[0]
-  const result =
-    item.op === 'event' ? await supabase.from('match_events').upsert(batch.map((q) => (q as Extract<QueueItem, { op: 'event' }>).row), { onConflict: 'id', ignoreDuplicates: true })
-      : item.op === 'undo' ? await supabase.from('match_events').update({ deleted_at: item.deletedAt }).eq('id', item.id)
-        : item.op === 'match' ? await supabase.from('matches').update(item.patch).eq('id', item.id)
-          : item.op === 'players' ? await supabase.from('match_players').upsert(item.rows, { onConflict: 'match_id,athlete_id' })
-            : await supabase.from('match_players').delete().eq('match_id', item.matchId).in('athlete_id', item.athleteIds)
-  return result.error ? { status: result.status ?? 0, message: result.error.message } : null
+  if(!supabase)return fail(0,'offline')
+  const client=supabase,item=batch[0],timeout=()=>AbortSignal.timeout(12000)
+  if(item.op==='event'){
+    const rows=batch.map(q=>(q as Extract<QueueItem,{op:'event'}>).row)
+    const ids=rows.map(r=>String(r.id))
+    const select=()=>client.from('match_events').select('id,match_id,team_id,kind,athlete_id,period,clock_seconds,created_by,created_at').in('id',ids).abortSignal(timeout())
+    const identical=(a:Record<string,unknown>,r:Record<string,unknown>)=>['id','match_id','team_id','kind','athlete_id','period','clock_seconds','created_by','created_at'].every(k=>equalField(k,a[k],r[k]))
+    const prior=await select()
+    if(prior.error)return fail(prior.status??0,prior.error.message)
+    for(const r of rows){const existing=prior.data?.find(a=>a.id===r.id);if(existing&&!identical(existing,r))return fail(409,'Identificador existente com conteúdo diferente. Registro guardado para revisão.')}
+    const missing=rows.filter(r=>!prior.data?.some(a=>a.id===r.id))
+    if(missing.length){
+      const write=await client.from('match_events').upsert(missing,{onConflict:'id',ignoreDuplicates:true}).abortSignal(timeout())
+      if(write.error)return fail(write.status??0,write.error.message)
+    }
+    // Retry after response loss can observe the existing row without re-running database triggers.
+    const check=missing.length?await select():prior
+    if(check.error)return fail(check.status??0,check.error.message)
+    if(!rows.every(r=>check.data?.some(a=>identical(a,r))))return fail(409,'Evento não confirmado com os dados esperados. Confira o registro.')
+    return null
+  }
+  const result=item.op==='undo'?await client.from('match_events').update({deleted_at:item.deletedAt}).eq('id',item.id).abortSignal(timeout())
+    :item.op==='match'?await client.from('matches').update(item.patch).eq('id',item.id).abortSignal(timeout())
+    :item.op==='players'?await client.from('match_players').upsert(item.rows,{onConflict:'match_id,athlete_id'}).abortSignal(timeout())
+    :await client.from('match_players').delete().eq('match_id',item.matchId).in('athlete_id',item.athleteIds).abortSignal(timeout())
+  if(result.error)return fail(result.status??0,result.error.message)
+  // An HTTP success can mean zero affected rows (RLS); verify the intended change.
+  if(item.op==='undo'){
+    const check=await client.from('match_events').select('id,deleted_at').eq('id',item.id).abortSignal(timeout())
+    if(check.error)return fail(check.status??0,check.error.message)
+    if(!check.data?.some(a=>a.id===item.id&&sameInstant(a.deleted_at,item.deletedAt)))return fail(409,'Desfazer não confirmado pelo servidor.')
+  }else if(item.op==='match'){
+    const check=await client.from('matches').select('*').eq('id',item.id).abortSignal(timeout()).single()
+    if(check.error)return fail(check.status??0,check.error.message)
+    if(!Object.entries(item.patch).filter(([k])=>k!=='updated_at').every(([k,v])=>equalField(k,check.data?.[k],v)))return fail(409,'Alteração de relógio/comando não confirmada.')
+  }else if(item.op==='players'){
+    const check=await client.from('match_players').select('*').eq('match_id',String(item.rows[0]?.match_id)).in('athlete_id',item.rows.map(r=>String(r.athlete_id))).abortSignal(timeout())
+    if(check.error)return fail(check.status??0,check.error.message)
+    if(!item.rows.every(r=>check.data?.some(a=>Object.entries(r).filter(([k])=>k!=='updated_at').every(([k,v])=>equalField(k,a[k],v)))))return fail(409,'Relação não confirmada pelo servidor.')
+  }else{
+    const check=await client.from('match_players').select('athlete_id').eq('match_id',item.matchId).in('athlete_id',item.athleteIds).abortSignal(timeout())
+    if(check.error)return fail(check.status??0,check.error.message)
+    if(check.data?.some(a=>item.athleteIds.includes(a.athlete_id)))return fail(409,'Retirada da relação não confirmada.')
+  }
+  return null
 }
 
-/**
- * Envia a fila em ordem. Falha passageira (rede, sessão, servidor) para e tenta de novo depois.
- * Recusa de regra NÃO descarta o item: ele vai para a lista de recusados, com o motivo.
- */
-export function flushQueue(): Promise<{ sent: number; rejected: number; failed: string }> {
-  if (flushing) return flushing
-  flushing = (async () => {
-    if (!supabase || (typeof navigator !== 'undefined' && navigator.onLine === false)) return { sent: 0, rejected: 0, failed: 'offline' }
-    return queue.flush(sendBatch)
-  })().finally(() => { flushing = null })
-  return flushing
+export async function confirmObserver(matchId:string,ready:boolean){
+  if(!supabase)throw new Error('Sem conexão.')
+  const {data,error}=await supabase.rpc('scout_confirm_observer_sync',{p_match:matchId,p_ready:ready})
+  if(error||data!==true)throw new Error(error?.message??'Confirmação não recebida.')
 }
-
 /* ---------- escrita ---------- */
 
 export function newEventId() {
@@ -265,37 +286,36 @@ export async function claimSector(matchId: string, scope: Sector | 'ALL', userNa
 }
 
 
-export function recordEvent(input: { matchId: string; teamId: string; userId: string; userName: string; kind: EventKind; athleteId: string | null; period: Period; clockSeconds: number; createdAt: string; sessionId?: string | null }): MatchEvent {
+export function makeEvent(input: { matchId: string; teamId: string; userId: string; userName: string; kind: EventKind; athleteId: string | null; period: Period; clockSeconds: number; createdAt: string; sessionId?: string | null }) {
   const row = {
     id: newEventId(), match_id: input.matchId, team_id: input.teamId, kind: input.kind, athlete_id: input.athleteId,
     period: input.period, clock_seconds: Math.max(0, Math.floor(input.clockSeconds)), created_by: input.userId,
     created_by_name: input.userName, created_at: input.createdAt,
     ...(input.sessionId ? { sessao_registro_id: input.sessionId } : {}),
   }
-  enqueue({ op: 'event', row })
-  return toEvent({ ...row, deleted_at: null })
+  return { op:{op:'event',row} as QueueItem,event:toEvent({ ...row, deleted_at: null }) }
 }
 
 export function undoEvent(id: string, deletedAt: string) {
-  enqueue({ op: 'undo', id, deletedAt })
+  return { op: 'undo', id, deletedAt } as QueueItem
 }
 
 export function updateMatch(matchId: string, patch: MatchPatch, updatedAt: string) {
-  enqueue({ op: 'match', id: matchId, patch: { ...patchRow(patch), updated_at: updatedAt } })
+  return { op: 'match', id: matchId, patch: { ...patchRow(patch), updated_at: updatedAt } } as QueueItem
 }
 
 export function saveLineup(matchId: string, teamId: string, players: MatchPlayer[], updatedAt: string) {
-  enqueue({
+  return {
     op: 'players',
     rows: players.map((p) => ({
       match_id: matchId, team_id: teamId, athlete_id: p.athleteId, athlete_name: p.athleteName, number: p.number, positions: p.positions,
       dominant_foot: p.dominantFoot, sector: p.sector, starter: p.starter, on_field: p.onField, slot: p.slot ?? null, updated_at: updatedAt,
     })),
-  })
+  } as QueueItem
 }
 
 export function removeFromLineup(matchId: string, athleteIds: string[]) {
-  if (athleteIds.length) enqueue({ op: 'players_delete', matchId, athleteIds })
+  return { op:'players_delete',matchId,athleteIds } as QueueItem
 }
 
 /** Relação do último jogo da categoria (para "usar a escalação do último jogo"). Vazio se não houver. */

@@ -19,14 +19,14 @@ const user={id:USER,aud:'authenticated',role:'authenticated',email:'teste@exampl
 const jwt=Buffer.from(JSON.stringify({alg:'HS256',typ:'JWT'})).toString('base64url')+'.'+Buffer.from(JSON.stringify({sub:USER,exp:Math.floor(Date.now()/1000)+3600,role:'authenticated'})).toString('base64url')+'.test'
 const session={access_token:jwt,refresh_token:'test',token_type:'bearer',expires_at:Math.floor(Date.now()/1000)+3600,expires_in:3600,user}
 const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,headless:true,args:['--no-sandbox','--disable-dev-shm-usage','--disable-background-networking',...(process.env.SCOUT_SERVERLESS_CHROME==='1'?['--single-process','--no-zygote']:[])]})
-let offline=false, closeAttempts=0, savedSessions=[], delayClosedBundle=false
+let offline=false, closeAttempts=0, savedSessions=[], delayClosedBundle=false, loseResponseOnce=false, skipUndoOnce=false, observerConfirmed=true
 try{
- const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:1})
+ const ctx=await browser.newContext({viewport:{width:390,height:844},hasTouch:true,isMobile:true,deviceScaleFactor:1,serviceWorkers:'block'})
  await ctx.addInitScript(({session,user})=>{localStorage.setItem('sb-127-auth-token',JSON.stringify(session));localStorage.setItem('scouthouse_legal_'+user.id,'999')},{session,user})
  await ctx.route('**/*',async route=>{
   const u=new URL(route.request().url()),path=u.pathname,method=route.request().method()
-  if(u.hostname==='scout.test'){
-   const p=path.startsWith('/assets/')||path.startsWith('/fonts/')?dist+path:join(dist,'index.html')
+  if(u.hostname==='localhost'){
+   const p=path.startsWith('/assets/')||path.startsWith('/fonts/')||path==='/scout-offline-worker.js'?dist+path:join(dist,'index.html')
    if(!existsSync(p))return route.fulfill({status:404,body:'missing'})
    const ct=p.endsWith('.js')?'application/javascript':p.endsWith('.css')?'text/css':p.endsWith('.woff2')?'font/woff2':'text/html'
    return route.fulfill({status:200,contentType:ct,body:readFileSync(p)})
@@ -57,15 +57,15 @@ try{
   }
   const tbl=path.split('/').pop()
   if(tbl==='match_events'){
-   if(method==='POST'){const rows=route.request().postDataJSON();for(const row of rows){assert.ok(row.created_by===USER);assert.ok(row.athlete_id!=='a0');if(!events.some(e=>e.id===row.id))events.push({...row,deleted_at:null})}return route.fulfill({status:201,headers:hdr,body:''})}
-   if(method==='PATCH'){const id=u.searchParams.get('id')?.slice(3);const row=events.find(e=>e.id===id);assert.ok(row&&row.created_by===USER);Object.assign(row,route.request().postDataJSON());return route.fulfill({status:204,headers:hdr,body:''})}
+   if(method==='POST'){const rows=route.request().postDataJSON();for(const row of rows){assert.ok(row.created_by===USER);assert.ok(row.athlete_id!=='a0');if(!events.some(e=>e.id===row.id))events.push({...row,deleted_at:null})}if(loseResponseOnce){loseResponseOnce=false;return route.abort()}return route.fulfill({status:201,headers:hdr,body:''})}
+   if(method==='PATCH'){const id=u.searchParams.get('id')?.slice(3);const row=events.find(e=>e.id===id);assert.ok(row&&row.created_by===USER);if(skipUndoOnce){skipUndoOnce=false;return route.fulfill({status:204,headers:hdr,body:''})}Object.assign(row,route.request().postDataJSON());return route.fulfill({status:204,headers:hdr,body:''})}
    if(delayClosedBundle) await new Promise(resolve=>setTimeout(resolve,1400))
    return answer(events)
   }
   if(tbl==='matches'){if(method==='PATCH'){Object.assign(m,route.request().postDataJSON());return route.fulfill({status:204,headers:hdr,body:''})}return method==='GET'?answer(m):route.fulfill({status:201,headers:hdr,body:''})}
   if(tbl==='scout_sessions'&&method==='GET')return answer(savedSessions)
   if(tbl==='match_players')return answer(players)
-  if(tbl==='sessao_registro')return answer([{id:SESSION,user_id:USER,user_name:'Comissão Demo',escopo:ownScope},{id:'other-session',user_id:OTHER,user_name:'Observador Defesa',escopo:'DEF'}])
+  if(tbl==='sessao_registro')return answer([{id:SESSION,user_id:USER,user_name:'Comissão Demo',escopo:ownScope},{id:'other-session',user_id:OTHER,user_name:'Observador Defesa',escopo:'DEF',sync_confirmed_at:observerConfirmed?now:null}])
   if(method!=='GET')return answer([])
   if(tbl==='app_config')return answer({valor:1})
   if(tbl==='categoria')return answer([{nome:'Sub-17'}])
@@ -76,7 +76,7 @@ try{
   return answer([])
  })
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message))
- await page.goto('http://scout.test/app')
+ await page.goto('http://localhost:32291/app')
  await page.getByRole('button',{name:/Clube Demo/}).click({timeout:15000})
  await page.getByRole('button',{name:/Sub-17/}).click({timeout:15000})
  await page.getByRole('button',{name:/Calendário MD|Agenda/}).click({timeout:15000})
@@ -116,8 +116,33 @@ try{
  await quick.getByRole('button',{name:'Desarme: Atleta B'}).click()
  await page.getByText(/Sem conexão · 1 na fila/).waitFor()
  assert.ok(await page.getByRole('button',{name:'Aguarde sincronização'}).isDisabled())
+ await page.reload()
+ await page.getByRole('button',{name:/Clube Demo/}).click({timeout:15000})
+ await page.getByRole('button',{name:/Sub-17/}).click({timeout:15000})
+ await page.getByRole('button',{name:/Calendário MD|Agenda/}).click({timeout:15000})
+ await page.getByRole('button',{name:'Abrir Jogo ao vivo'}).click({timeout:15000})
+ await page.getByLabel('Nome do operador').fill('Comissão Demo')
+ await page.getByRole('button',{name:'Iniciar scout',exact:true}).click()
+ await page.getByText(/Sem conexão · 1 na fila/).waitFor({timeout:15000})
+ await quick.getByRole('button',{name:'8 · Atleta B'}).click()
+ await quick.getByRole('button',{name:'Passe certo: Atleta B'}).click()
+ await page.getByText(/Sem conexão · 2 na fila/).waitFor()
  offline=false;await page.evaluate(()=>window.dispatchEvent(new Event('online')))
  await page.waitForFunction(()=>document.querySelector('.live-sync-state')?.textContent==='Sem pendências locais',{},{timeout:15000})
+ // Lost response after the server committed an event: retry must not duplicate it.
+ loseResponseOnce=true
+ await quick.getByRole('button',{name:'Passe certo: Atleta B'}).click()
+ await quick.getByRole('button',{name:'Passe certo: Atleta B'}).getByText('3',{exact:true}).waitFor()
+ await page.waitForFunction(()=>document.querySelector('.live-sync-state')?.textContent==='Sem pendências locais',{},{timeout:20000})
+ assert.equal(events.filter(e=>e.kind==='pass_ok'&&e.athlete_id==='a1'&&!e.deleted_at).length,3)
+ await quick.getByRole('button',{name:'Passe errado: Atleta B'}).click()
+ await quick.getByText('Passe errado · Atleta B',{exact:true}).waitFor()
+ skipUndoOnce=true
+ await quick.getByRole('button',{name:'Desfazer último registro mostrado'}).click()
+ await page.getByText('1 registro recusado pelo servidor',{exact:true}).waitFor({timeout:15000})
+ await page.getByRole('button',{name:'Tentar de novo'}).click()
+ await page.waitForFunction(()=>document.querySelector('.live-sync-state')?.textContent==='Sem pendências locais',{},{timeout:20000})
+ assert.equal(events.filter(e=>e.kind==='pass_bad'&&e.athlete_id==='a1'&&!e.deleted_at).length,0)
  await page.getByRole('button',{name:'Resumo',exact:true}).click()
  await page.getByText('Resumo parcial',{exact:true}).waitFor()
  assert.ok(await page.getByRole('button',{name:'Copiar relatório parcial'}).isVisible())
@@ -128,9 +153,14 @@ try{
  assert.equal(events.filter(e=>e.created_by===OTHER&&!e.deleted_at).length,1)
  assert.ok(events.some(e=>e.kind==='pass_bad'&&e.deleted_at))
  assert.ok(events.some(e=>e.kind==='tackle'&&!e.deleted_at))
+ assert.equal(events.filter(e=>e.kind==='pass_ok'&&e.athlete_id==='a1'&&!e.deleted_at).length,3)
  await page.getByRole('button',{name:'Voltar ao jogo'}).click()
  page.on('dialog',d=>d.accept())
- await page.getByRole('button',{name:'Finalizar partida'}).click()
+ observerConfirmed=false
+ await page.getByText('0/1 observadores confirmados',{exact:true}).waitFor({timeout:15000})
+ assert.ok(await page.getByRole('button',{name:'Aguarde sincronização'}).isDisabled())
+ observerConfirmed=true
+ await page.getByRole('button',{name:'Finalizar partida'}).click({timeout:15000})
  await page.getByText('Encerramento não confirmado',{exact:true}).waitFor()
  assert.equal(savedSessions.length,0)
  assert.equal(m.status,'live')
@@ -155,5 +185,5 @@ try{
  assert.equal(await page.locator('.quick-summary-overview > div').filter({hasText:'No gol (inclui gols)'}).locator('strong').textContent(),'2')
  assert.ok(await page.getByLabel(/Placar: Clube Demo 1 a 0/).isVisible())
  assert.deepEqual(errors,[])
- console.log('LIVE QUICK OK: entrada pelo calendário, titular escolhido, setor bloqueado, ações e placar, desfazer específico, painel completo, fila offline/reconexão, resumo parcial, snapshot obsoleto recusado, fechamento confirmado e lance tardio em revisão.')
+ console.log('LIVE QUICK OK: entrada pelo calendário, titular escolhido, setor bloqueado, ações e placar, desfazer específico, painel completo, fila offline/reabertura/reconexão, resposta perdida, atualização sem efeito rejeitada, confirmação de observador, resumo parcial, snapshot obsoleto recusado, fechamento confirmado e lance tardio em revisão.')
 }finally{await browser.close();rmSync(dist,{recursive:true,force:true})}
