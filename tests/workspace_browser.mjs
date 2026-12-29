@@ -53,7 +53,7 @@ try{
  })
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message))
  await page.goto('http://localhost:32291/app')
- assert.equal(await page.title(),'ScoutHouse | Scout e desempenho')
+ assert.equal(await page.title(),'Round1 | Scout e desempenho')
  await page.getByRole('button',{name:/Clube Demo/}).click({timeout:15000})
  await page.getByRole('button',{name:/Sub-17/}).waitFor()
  const picker=page.locator('.category-picker-2027')
@@ -84,7 +84,8 @@ try{
  await page.getByRole('button',{name:'Mudar para o tema claro'}).click()
  assert.equal(await page.locator('html').getAttribute('data-theme'),'light')
  await page.waitForTimeout(300)
- const themeStyle=await page.locator('.week-day').nth(1).evaluate(e=>({bg:getComputedStyle(e).backgroundColor,fg:getComputedStyle(e).color}));assert.equal(themeStyle.bg,'rgb(250, 250, 250)');assert.equal(themeStyle.fg,'rgb(23, 23, 23)')
+ // The current date is accented; test an ordinary day regardless of weekday.
+ const themeStyle=await page.locator('.week-day:not([aria-current=date])').first().evaluate(e=>({bg:getComputedStyle(e).backgroundColor,fg:getComputedStyle(e).color}));assert.equal(themeStyle.bg,'rgb(250, 250, 250)');assert.equal(themeStyle.fg,'rgb(23, 23, 23)')
  if(process.env.SCOUT_SCREENSHOT_DIR)await page.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'overview-light.png'),fullPage:true})
  await page.getByRole('button',{name:'Mudar para o tema escuro'}).click()
  await page.waitForTimeout(300)
