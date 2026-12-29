@@ -114,6 +114,21 @@ try{
  await page.waitForFunction(()=>document.querySelector('.live-sync-state')?.textContent==='Sem pendências locais',{},{timeout:15000})
  await page.evaluate(()=>document.querySelector('.live-shell')?.scrollTo(0,0))
  assert.ok(await page.evaluate(()=>document.querySelector('.live-shell').scrollWidth<=document.querySelector('.live-shell').clientWidth))
+ const timeline=page.getByRole('region',{name:'Últimos lances'})
+ assert.ok(await timeline.getByText('Servidor',{exact:true}).first().isVisible())
+ for(const width of [320,390]){
+  await page.setViewportSize({width,height:844})
+  assert.ok(await quick.evaluate(e=>e.scrollWidth<=e.clientWidth+1),'registro rápido sem overflow '+width)
+  for(const action of await quick.locator('.quick-action').all()){
+   const box=await action.boundingBox();assert.ok(box&&box.width>=44&&box.height>=44,'alvo de ação '+width)
+  }
+ }
+ await page.locator('.live-shell').getByRole('button',{name:'Mudar para o tema claro'}).click()
+ assert.equal(await page.locator('html').getAttribute('data-theme'),'light')
+ assert.equal(await page.locator('.live-footer').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(255, 255, 255)')
+ if(process.env.SCOUT_SCREENSHOT_DIR)await page.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'quick-mobile-light.png')})
+ await page.locator('.live-shell').getByRole('button',{name:'Mudar para o tema escuro'}).click()
+ 
  if(process.env.SCOUT_SCREENSHOT_DIR){await page.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'quick-mobile.png')});await quick.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'quick-controls.png')})}
  await page.getByRole('button',{name:'Painel completo',exact:true}).click()
  await page.getByRole('region',{name:'Substituições'}).waitFor()
@@ -122,6 +137,9 @@ try{
  offline=true;await page.evaluate(()=>window.dispatchEvent(new Event('offline')))
  await quick.getByRole('button',{name:'Desarme: Atleta B'}).click()
  await page.getByText(/Sem conexão · 1 na fila/).waitFor()
+ await page.locator('.mobile-sync-strip.has-pending').getByText(/1 registro\(s\) na fila · ainda não confirmados/).waitFor()
+ assert.ok(await page.getByRole('region',{name:'Últimos lances'}).getByText('Na fila',{exact:true}).first().isVisible())
+ 
  assert.ok(await page.getByRole('button',{name:'Aguarde sincronização'}).isDisabled())
  await page.reload()
  await page.getByRole('button',{name:/Clube Demo/}).click({timeout:15000})

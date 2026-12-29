@@ -88,3 +88,21 @@
 .load-public .load-scale button[aria-pressed=true]{background:var(--blue)!important;border-color:var(--blue);color:var(--on-accent)}
 .load-axis{margin-top:23px;height:148px}.load-bar-track{border-top:1px solid var(--line);background:repeating-linear-gradient(to top,var(--line) 0 1px,transparent 1px 25%)}
 .load-section .load-label select,.load-section .load-label input,.load-public .load-label input{border-radius:8px!important}
+
+/* Round1 mobile load: real focus/coverage first, weekly history second. */
+@media screen and (max-width:760px){
+ .load-section{font-family:Inter,var(--font);gap:14px}
+ .load-overview{display:flex;flex-direction:column;gap:12px}
+ .load-focus{order:-1}
+ .load-card{padding:15px;border-radius:11px;background:var(--surface);box-shadow:none}
+ .load-card h3{font-size:19px;letter-spacing:-.045em}
+ .load-focus-value strong{font-size:38px;letter-spacing:-.04em}
+ .load-focus .load-progress{border-radius:5px}
+ .load-chart-frame{grid-template-columns:31px minmax(0,1fr);gap:4px;margin-top:14px}
+ .load-chart{gap:3px}
+ .load-chart-col strong{font-size:11px}
+ .load-bar{width:72%;border-radius:4px 4px 0 0}
+ .load-chart-legend{margin-left:0}
+ .load-section .section-heading h2{font-family:"Archivo Black",Inter,sans-serif;font-size:24px;letter-spacing:-.045em}
+ .load-toolbar .secondary-button,.load-actions .secondary-button,.load-actions .primary-button{min-height:44px;border-radius:8px}
+}
