@@ -64,7 +64,7 @@ try{
  const overview=page.getByRole('region',{name:'Centro de operações da categoria'})
  await overview.getByRole('heading',{name:'Hoje na categoria'}).waitFor()
  assert.ok(await overview.getByRole('heading',{name:'Amistoso de demonstração'}).isVisible())
- assert.ok(await overview.getByText('14:00',{exact:true}).isVisible())
+ assert.ok(await overview.locator('.focus-facts').getByText('14:00',{exact:true}).isVisible())
  assert.ok(await overview.getByRole('heading',{name:'Jogo anterior'}).isVisible())
  assert.equal(await overview.locator('.last-value b').textContent(),'11')
  assert.equal(await overview.locator('.week-day').count(),7)
