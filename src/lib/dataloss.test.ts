@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { eventsByDate, singleEventByDate, upsertEvent } from './calendar.ts'
-import { fetchAll, TruncatedError } from './paging.ts'
+import { fetchAll, TruncatedError, UnstablePageError } from './paging.ts'
 import { classifyFailure, createQueue, QueueFullError, type QueueItem, type SendFailure } from './matchQueue.ts'
 import { applySample, MAX_RTT_MS, OFFSET_JUMP_MS } from './clock.ts'
 import { eventRow, localRows, mergeRemote } from './sync.ts'
@@ -302,4 +302,45 @@ test('trava de versão: só bloqueia quando o mínimo do servidor é maior que o
   assert.equal(await fetchMinBuild(ok), 3)
   const falha = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => { throw new Error('offline') } }) }) }) }
   assert.equal(await fetchMinBuild(falha), null)
+})
+
+
+test('inserção antes do offset reinicia leitura sem duplicar nem ocultar um lance', async () => {
+ let calls = 0
+ const original = ['B','C','D','E']
+ const updated = ['A',...original]
+ const result = await fetchAll('match_events', async (from,to) => {
+   calls++
+   const rows = calls === 1 ? original : updated
+   return {rows:rows.slice(from,to+1).map(id=>({id})),total:rows.length}
+ }, 2, row=>row.id)
+ assert.deepEqual(result.map(r=>r.id),updated)
+ assert.equal(calls,5) // duas páginas abortadas + reinício completo de três páginas
+})
+
+test('contagem constante com deslocamento de offset não aceita [B,C,C,D]', async () => {
+ let calls = 0
+ const initial = ['B','C','D','E']
+ const changed = ['A','B','C','D']
+ const result = await fetchAll('match_events', async (from,to) => {
+   calls++
+   const rows = calls === 1 ? initial : changed
+   return {rows:rows.slice(from,to+1).map(id=>({id})),total:rows.length}
+ }, 2, row=>row.id)
+ assert.deepEqual(result.map(r=>r.id),changed)
+ assert.equal(calls,4)
+})
+
+test('paginação que continua instável falha após só um reinício; sem resultado parcial', async () => {
+ let calls = 0
+ await assert.rejects(fetchAll('match_events', async (from) => {
+   calls++
+   return {rows:(from===0?['B','C']:['C','D']).map(id=>({id})),total:4}
+ },2,row=>row.id), UnstablePageError)
+ assert.equal(calls,4)
+})
+
+test('contagem ausente em leitura por ID e excesso de linhas falham fechadas', async () => {
+ await assert.rejects(fetchAll('matches',async()=>({rows:[{id:'1'}],total:null}),2,r=>r.id), UnstablePageError)
+ await assert.rejects(fetchAll('matches',async()=>({rows:[{id:'1'},{id:'2'}],total:1}),2,r=>r.id), UnstablePageError)
 })

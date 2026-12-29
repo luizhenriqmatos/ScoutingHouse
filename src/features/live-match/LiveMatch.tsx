@@ -17,6 +17,7 @@ import {
 import type {QueueItem} from '../../lib/matchQueue'
 import { downloadBlob } from '../../lib/download'
 import { slotPosition } from '../../lib/formation'
+import { UnstablePageError } from '../../lib/paging'
 import { LineupBoard, type LineupPick } from './LineupBoard'
 import { QuickScout } from './QuickScout'
 import { PostMatchReport } from './PostMatchReport'
@@ -134,6 +135,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
     }catch(e){
       setOnline(false)
       if(e instanceof OutboxError)setStorageError(e.message)
+      if(e instanceof UnstablePageError)setToast('O servidor mudou durante a leitura. Mantendo a última visão íntegra; nova leitura em instantes.')
       if(e instanceof MatchReadError&&!e.temporary){setMySessionId(null);setToast('Acesso ou banco não confirmado. Registro bloqueado até atualização.')}
     }finally{refreshRef.current=false;syncQueueState()}
   },[outbox])

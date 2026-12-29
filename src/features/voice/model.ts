@@ -57,7 +57,7 @@ export function parseVoice(words:Word[]):Draft[]{
  return rows
 }
 export function isReviewable(d:Draft,roster:readonly {number:string}[]):boolean{
- return !!d.action&&voiceActions.some(([key])=>key===d.action)&&/^\d{1,2}$/.test(d.shirt)&&Number(d.shirt)>0&&roster.filter(a=>a.number.trim()!==''&&Number(a.number)===Number(d.shirt)).length<=1
+ return Number.isFinite(d.time)&&d.time>=0&&!!d.action&&voiceActions.some(([key])=>key===d.action)&&/^\d{1,2}$/.test(d.shirt)&&Number(d.shirt)>0&&roster.filter(a=>a.number.trim()!==''&&Number(a.number)===Number(d.shirt)).length<=1
 }
 export function reportVoice(drafts:Draft[],roster:readonly {number:string;name:string}[]){
  const confirmed=drafts.filter(d=>d.status==='confirmed'&&isReviewable(d,roster)&&Number.isFinite(d.time)&&d.time>=0)
@@ -73,5 +73,17 @@ export const csvCell=(value:unknown)=>'"'+String(value??'').replace(/^\s*[=+@-]/
 export function voiceCsv(drafts:Draft[],roster:readonly {number:string;name:string}[],sources?:string[]){
  const rows=[['Tempo na gravação','Camisa','Atleta','Ação','Situação',...(sources?['Gravação']:[])]]
  for(const d of drafts.filter(x=>x.status==='confirmed'&&isReviewable(x,roster)))rows.push([timeLabel(d.time),d.shirt,roster.find(a=>a.number.trim()!==''&&Number(a.number)===Number(d.shirt))?.name??'Camisa não cadastrada',voiceActions.find(([a])=>a===d.action)![1],'Confirmado para relatório de áudio',...(sources?[d.source.split(' | ')[0]??'']:[])])
+ return '\ufeff'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n')
+}
+
+/** Recovery/audit export: all candidates, never an official match report. */
+export function voiceReviewCsv(drafts:Draft[],roster:readonly {number:string;name:string}[]){
+ const rows=[['Tempo na gravação','Camisa','Atleta','Ação sugerida','Situação da revisão','Aviso','Trecho reconhecido']]
+ for(const d of drafts){
+  const known=d.shirt?roster.filter(a=>a.number.trim()!==''&&Number(a.number)===Number(d.shirt)):[]
+  const athlete=known.length===1?known[0]!.name:known.length>1?'Camisa ambígua':d.shirt?'Camisa não cadastrada':'Não identificado'
+  const status=d.status==='discarded'?'Descartado':d.status==='confirmed'&&isReviewable(d,roster)?'Confirmado':'Pendente'
+  rows.push([Number.isFinite(d.time)&&d.time>=0?timeLabel(d.time):'Inválido',d.shirt,athlete,voiceActions.find(([a])=>a===d.action)?.[1]??'Não identificada',status,d.warning,d.source])
+ }
  return '\ufeff'+rows.map(r=>r.map(csvCell).join(';')).join('\r\n')
 }

@@ -2,13 +2,15 @@ import {useEffect,useRef,useState} from 'react'
 import {ArrowLeft,Mic,Pause,Play,Square,Upload,Download,FileText,Check,X} from 'lucide-react'
 import type {Athlete,CalendarEvent} from '../../types'
 import {downloadBlob} from '../../lib/download'
-import {parseVoice,reportVoice,isReviewable,voiceCsv,voiceActions,timeLabel,type Draft,type Word} from './model'
+import {parseVoice,reportVoice,isReviewable,voiceCsv,voiceReviewCsv,voiceActions,timeLabel,type Draft,type Word} from './model'
 import {savePart,recordings,deleteRecording,getReview,saveReview,type Recording,type Review} from './store'
 import './voice.css'
 
 const MAX_BYTES=50*1024*1024
 const MAX_SECONDS=30*60
 const emptyBlob=new Blob([])
+type WorkingPhase='decoding'|'model'|'inference'|'saving'
+const PHASE_LABEL:Record<WorkingPhase,string>={decoding:'Decodificando áudio',model:'Preparando modelo local',inference:'Transcrevendo áudio',saving:'Salvando revisão local'}
 const makeName=(type:string)=>'round1-'+new Date().toISOString().replace(/[:.]/g,'-')+(type.includes('mp4')?'.m4a':type.includes('ogg')?'.ogg':'.webm')
 type Props={events:CalendarEvent[];athletes:Athlete[];scopeBase:string;clubName:string;category:string;onBack:()=>void}
 export function VoiceScout({events,athletes,scopeBase,clubName,category,onBack}:Props){
@@ -18,12 +20,16 @@ export function VoiceScout({events,athletes,scopeBase,clubName,category,onBack}:
  const [review,setReview]=useState<Review|null>(null),[included,setIncluded]=useState<string[]>([]),[combined,setCombined]=useState<{drafts:Draft[];sources:string[]}|null>(null),[nonOverlap,setNonOverlap]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('')
  const [consent,setConsent]=useState(false),[mode,setMode]=useState<'idle'|'recording'|'paused'|'saving'|'working'>('idle')
  const [seconds,setSeconds]=useState(0),[audioUrl,setAudioUrl]=useState(''),[showReport,setShowReport]=useState(false)
+ const [workingPhase,setWorkingPhase]=useState<WorkingPhase|null>(null),[elapsed,setElapsed]=useState(0),[fileProgress,setFileProgress]=useState<number|null>(null)
+ const phaseRef=useRef<WorkingPhase|null>(null),startedAt=useRef(0)
  const [filter,setFilter]=useState<'pending'|'all'>('pending')
  const [storageOK,setStorageOK]=useState(false)
  const worker=useRef<Worker|null>(null),rec=useRef<MediaRecorder|null>(null),stream=useRef<MediaStream|null>(null)
  const reviewWrite=useRef<Promise<unknown>>(Promise.resolve()),selection=useRef(0),saving=useRef<Promise<unknown>>(Promise.resolve()),active=useRef(true),audio=useRef<HTMLAudioElement|null>(null),job=useRef(0)
  const timer=useRef<number|null>(null),runningSince=useRef(0),recordedMs=useRef(0)
  const mounted=()=>active.current
+ function changePhase(next:WorkingPhase|null,progress:number|null=null){phaseRef.current=next;setWorkingPhase(next);setFileProgress(progress)}
+ useEffect(()=>{if(mode!=='working')return;const tick=()=>setElapsed(Math.max(0,Math.floor((performance.now()-startedAt.current)/1000)));tick();const id=window.setInterval(tick,1000);return()=>window.clearInterval(id)},[mode])
  useEffect(()=>{active.current=true;return()=>{active.current=false;job.current++;worker.current?.terminate();if(rec.current&&rec.current.state!=='inactive')rec.current.stop();else stream.current?.getTracks().forEach(t=>t.stop());if(timer.current)window.clearInterval(timer.current)}},[])
  useEffect(()=>{let valid=true;selection.current++;setFiles([]);setSelected(null);setReview(null);setIncluded([]);setCombined(null);setNonOverlap(false);setShowReport(false);setStorageOK(false);setError('');if(scope)recordings(scope).then(r=>{if(valid){setFiles(r);setStorageOK(true)}}).catch(()=>valid&&setError('Não foi possível abrir o armazenamento local. Não grave sem backup.'));return()=>{valid=false}},[scope])
  useEffect(()=>{if(!selected){setAudioUrl('');return}const url=URL.createObjectURL(selected.blob);setAudioUrl(url);return()=>URL.revokeObjectURL(url)},[selected])
@@ -62,8 +68,8 @@ export function VoiceScout({events,athletes,scopeBase,clubName,category,onBack}:
     for(const existing of sameSize){if(await hash(existing.blob)===incoming){selection.current++;setSelected(existing);setReview((await getReview(scope,existing.id))??null);setShowReport(false);setCombined(null);setStatus('Este áudio já está salvo. A cópia existente foi selecionada; nenhum duplicado criado.');return}}}
    const id=crypto.randomUUID();await savePart({scope,id,name:file.name,mime:file.type||'audio/mp4',seq:0,blob:file,done:true});const f=await refresh();const first=f.find(x=>x.id===id);if(first){selection.current++;setSelected(first);setReview(null);setShowReport(false);setCombined(null)}setStatus('Áudio importado e salvo no dispositivo.')}catch{setError('Não foi possível salvar o arquivo.')}finally{setMode('idle')}}
  async function process(){
-  if(!selected||!consent||!storageOK||mode!=='idle')return
-  const source=selected;const token=++job.current;setError('');setMode('working');setStatus('Decodificando arquivo…')
+  if(!selected||!consent||!storageOK||mode!=='idle'||phaseRef.current)return
+  const source=selected;const token=++job.current;startedAt.current=performance.now();setElapsed(0);changePhase('decoding');setError('');setMode('working');setStatus('Decodificando arquivo…')
   let context:AudioContext|undefined
   try{
    if(source.blob.size>MAX_BYTES)throw Error('Arquivo acima de 50 MB; divida a gravação.')
@@ -75,17 +81,17 @@ export function VoiceScout({events,athletes,scopeBase,clubName,category,onBack}:
    const samples=new Float32Array(buffer.length);for(let c=0;c<buffer.numberOfChannels;c++){const channel=buffer.getChannelData(c);for(let i=0;i<samples.length;i++)samples[i]!+=channel[i]!/buffer.numberOfChannels}
    if(!mounted()||job.current!==token)return
    const w=new Worker(new URL('./voice.worker.ts',import.meta.url),{type:'module'});worker.current=w
-   const finish=()=>{w.terminate();worker.current=null;if(mounted())setMode('idle')}
-   w.onmessage=async e=>{if(!mounted()||job.current!==token)return;const msg=e.data as {kind:string;text:string;words?:Word[]}
-    if(msg.kind==='status')setStatus(msg.text)
+   const finish=()=>{w.terminate();if(worker.current===w)worker.current=null;if(mounted()&&job.current===token){changePhase(null);setMode('idle')}}
+   w.onmessage=async e=>{if(!mounted()||job.current!==token||phaseRef.current==='saving')return;const msg=e.data as {kind:string;text:string;words?:Word[];stage?:'model'|'inference';fileProgress?:number}
+    if(msg.kind==='status'){if(msg.stage==='model'||msg.stage==='inference')changePhase(msg.stage,msg.stage==='model'&&typeof msg.fileProgress==='number'&&Number.isFinite(msg.fileProgress)?Math.max(0,Math.min(100,msg.fileProgress)):null);setStatus(msg.text)}
     else if(msg.kind==='error'){setError('Transcrição indisponível: '+msg.text.slice(0,250));setStatus('O áudio permanece salvo. Tente novamente no computador.');finish()}
-    else if(msg.kind==='done'){try{const words=msg.words??[];if(!words.length&&msg.text.trim())throw Error('A transcrição não retornou tempos verificáveis. Nenhum lance foi criado.')
-      const r={scope,id:source.id,words,drafts:parseVoice(words),text:msg.text};await saveReview(r);if(mounted()&&job.current===token){setReview(r);setShowReport(false);setStatus('Transcrição pronta. Confira os lances indicados e adicione os que faltarem.')}}catch(e){if(mounted())setError(e instanceof Error?e.message:'Falha ao salvar revisão.')}finally{finish()}}
-   };w.onerror=()=>{if(mounted()){setError('O motor de voz não conseguiu iniciar. Tente em um computador.');setStatus('Áudio salvo.')}finish()}
+    else if(msg.kind==='done'){changePhase('saving');setStatus('Salvando revisão neste dispositivo…');try{const words=msg.words??[];if(!words.length&&msg.text.trim())throw Error('A transcrição não retornou tempos verificáveis. Nenhum lance foi criado.')
+      const r={scope,id:source.id,words,drafts:parseVoice(words),text:msg.text};await saveReview(r);if(mounted()&&job.current===token){setReview(r);setShowReport(false);setStatus('Transcrição pronta. Confira os lances indicados e adicione os que faltarem.')}}catch(e){if(mounted()&&job.current===token){setError(e instanceof Error?e.message:'Falha ao salvar revisão.');setStatus('O áudio permanece salvo. Tente novamente.')}}finally{finish()}}
+   };w.onerror=()=>{if(phaseRef.current==='saving')return;if(mounted()&&job.current===token){setError('O motor de voz não conseguiu iniciar. Tente em um computador.');setStatus('Áudio salvo.')}finish()}
    w.postMessage({samples},[samples.buffer])
-  }catch(e){if(mounted()&&job.current===token){setError(e instanceof Error?e.message:'Não foi possível transcrever.');setMode('idle')}}finally{if(context)await context.close().catch(()=>{})}
+  }catch(e){if(mounted()&&job.current===token){setError(e instanceof Error?e.message:'Não foi possível transcrever.');setStatus('Áudio preservado.');changePhase(null);setMode('idle')}}finally{if(context)await context.close().catch(()=>{})}
  }
- function cancel(){job.current++;worker.current?.terminate();worker.current=null;setStatus('Transcrição cancelada. Áudio preservado.');setMode('idle')}
+ function cancel(){if(phaseRef.current==='saving'||!phaseRef.current)return;job.current++;worker.current?.terminate();worker.current=null;changePhase(null);setStatus('Transcrição cancelada. Áudio preservado.');setMode('idle')}
  function persist(next:Review){setReview(next);setShowReport(false);setCombined(null);reviewWrite.current=reviewWrite.current.then(()=>saveReview(next)).catch(()=>{if(mounted())setError('Revisão não persistida. Exporte os dados antes de sair.')})}
  function update(d:Draft,patch:Partial<Draft>){if(!review)return;const next={...d,...patch};void persist({...review,drafts:review.drafts.map(x=>x.id===d.id?next:x)})}
  function addDraft(){if(!review)return;void persist({...review,drafts:[...review.drafts,{id:crypto.randomUUID(),time:audio.current?.currentTime??0,shirt:'',action:'',warning:'Lance adicionado manualmente',source:'Adicionado na revisão',status:'pending'}]})}
@@ -110,9 +116,14 @@ export function VoiceScout({events,athletes,scopeBase,clubName,category,onBack}:
   </div>
   {scope&&files.length>0&&<div className="voice-card"><h3>Gravações desta partida</h3>{files.map(f=><div className="voice-file" key={f.id}><button className="secondary-button" disabled={busy} onClick={()=>void choose(f)}>{selected?.id===f.id?'✓ ':''}{f.name} · {(f.blob.size/1048576).toFixed(1)} MB {!f.complete?'· Parcial':''}</button><button className="secondary-button" onClick={()=>downloadBlob(f.name,f.blob)} aria-label={'Baixar '+f.name}><Download size={16}/></button><button className="secondary-button" disabled={busy} onClick={async()=>{if(window.confirm('Excluir esta gravação e sua revisão deste dispositivo?')){await reviewWrite.current;await deleteRecording(scope,f.id);setIncluded(old=>old.filter(id=>id!==f.id));setCombined(null);setShowReport(false);if(selected?.id===f.id){setSelected(null);setReview(null)}await refresh()}}} aria-label={'Excluir '+f.name}><X size={16}/></button></div>)}</div>}
   {selected&&<div className="voice-card"><h3>Ouvir e transcrever</h3><audio ref={audio} src={audioUrl} controls preload="metadata"/><p className="voice-tip">O primeiro uso baixa cerca de 250 MB de modelo, além do motor de voz. Recomendamos computador conectado à tomada para arquivos longos. O áudio não é enviado a um serviço externo.</p>
-  {mode==='working'?<button className="secondary-button" onClick={cancel}>Cancelar sem apagar o áudio</button>:<button className="primary-button" disabled={busy||!consent||!!review||!storageOK} onClick={()=>void process()}><FileText size={17}/> Transcrever e identificar lances</button>}</div>}
+  {mode==='working'?<div className="voice-work" aria-label="Andamento da transcrição">
+    <strong>{workingPhase?PHASE_LABEL[workingPhase]:'Preparando transcrição'}</strong>
+    <progress aria-label={fileProgress===null?'Processamento sem percentual disponível':'Percentual do arquivo atual do modelo'} max={100} {...(fileProgress===null?{}:{value:fileProgress})}/>
+    <p className="voice-tip">Tempo decorrido: <b aria-live="off">{timeLabel(elapsed)}</b> · {fileProgress!==null?`${fileProgress}% do arquivo atual do modelo.`:'Este passo não informa percentual ou previsão de conclusão.'} Mantenha a tela aberta.</p>
+    <button className="secondary-button" disabled={workingPhase==='saving'} onClick={cancel}>{workingPhase==='saving'?'Finalizando revisão local…':'Cancelar sem apagar o áudio'}</button>
+   </div>:<button className="primary-button" disabled={busy||!consent||!!review||!storageOK} onClick={()=>void process()}><FileText size={17}/> Transcrever e identificar lances</button>}</div>}
   {review&&<div className="voice-card"><h3>Revisão do scout</h3><p>{report.confirmed} confirmados · {report.pending} pendentes · {report.discarded} descartados</p><p className="voice-tip">O tempo é aproximado, no trecho da gravação, não no cronômetro do jogo. Confirme somente ações da sua equipe. Camisas duplicadas no elenco exigem correção. Camisas não cadastradas aparecem sem nome no relatório.</p>
-  <div className="voice-buttons"><button className="secondary-button" onClick={addDraft}>+ Lance manual</button><button className="secondary-button" onClick={()=>setFilter(filter==='pending'?'all':'pending')}>{filter==='pending'?'Mostrar todos':'Somente pendentes'}</button></div>
+  <div className="voice-buttons"><button className="secondary-button" onClick={addDraft}>+ Lance manual</button><button className="secondary-button" onClick={()=>setFilter(filter==='pending'?'all':'pending')}>{filter==='pending'?'Mostrar todos':'Somente pendentes'}</button><button className="secondary-button" onClick={()=>downloadBlob('round1-revisao-voz.csv',new Blob([voiceReviewCsv(review.drafts,athletes)],{type:'text/csv;charset=utf-8'}))}><Download size={16}/> Exportar revisão (todos os lances)</button></div><p className="voice-tip">A revisão exportada inclui pendentes, confirmados e descartados; pode conter o texto do áudio. Guarde-a com segurança. Não é o relatório oficial.</p>
   <details><summary>Transcrição automática (pode conter erros)</summary><p className="voice-transcript">{review.text}</p></details>
   <datalist id="voice-roster">{athletes.filter(a=>a.number.trim()).map(a=><option key={a.id} value={a.number}>{a.name}</option>)}</datalist><div className="voice-rows">{review.drafts.filter(d=>filter==='all'||d.status==='pending').map(d=><article className="voice-row" key={d.id}><button className="secondary-button voice-time" onClick={()=>{if(audio.current){audio.current.currentTime=Math.max(0,d.time-2);void audio.current.play().catch(()=>{})}}}><Play size={14}/> {timeLabel(d.time)}</button><div className="voice-row-text"><strong>{d.status==='confirmed'?'CONFIRMADO':d.status==='discarded'?'DESCARTADO':'PENDENTE'}</strong><p>{d.source}</p>{d.warning&&<small>{d.warning}</small>}</div><label>Camisa<input type="text" inputMode="numeric" maxLength={2} pattern="[0-9]{1,2}" value={d.shirt} list="voice-roster" onChange={e=>update(d,{shirt:e.target.value.replace(/[^0-9]/g,''),status:'pending'})}/></label><label>Ação<select value={d.action} onChange={e=>update(d,{action:e.target.value as Draft['action'],status:'pending'})}><option value="">Selecionar</option>{voiceActions.map(([id,label])=><option value={id} key={id}>{label}</option>)}</select></label><div className="voice-buttons"><button className="primary-button" disabled={!isReviewable(d,athletes)||d.status==='confirmed'} onClick={()=>update(d,{status:'confirmed'})}><Check size={14}/> Confirmar</button><button className="secondary-button" disabled={d.status==='discarded'} onClick={()=>update(d,{status:'discarded'})}>Descartar</button></div></article>)}</div>
   <button className="primary-button" disabled={report.pending>0||report.confirmed===0} onClick={()=>{setCombined(null);setShowReport(true)}}>Gerar relatório dos lances confirmados</button></div>}

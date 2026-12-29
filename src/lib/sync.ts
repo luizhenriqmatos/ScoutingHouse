@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import { eventInstant, isValidTime, timeFromInstant } from './calendar.ts'
 import type { AppData, Athlete, CalendarEvent, CategoryId, Evaluation, Foot, SessionRecord } from '../types'
 import { CATEGORIES } from '../types/index.ts'
-import { fetchAll } from './paging.ts'
+import { fetchAll, PAGE_SIZE } from './paging.ts'
 
 /**
  * Sincronização local-first.
@@ -323,7 +323,7 @@ function pullTable(client: SupabaseClient, table: string, teamId: string): Promi
     const { data, count, error } = await client.from(table).select('*', { count: 'exact' }).eq('team_id', teamId).order('id', { ascending: true }).range(from, to)
     if (error) throw error
     return { rows: (data ?? []) as Row[], total: count }
-  })
+  }, PAGE_SIZE, row => str(row.id))
 }
 
 export async function pullTeam(client: SupabaseClient, teamId: string): Promise<RemoteRows> {
