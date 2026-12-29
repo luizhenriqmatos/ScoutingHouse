@@ -7,7 +7,7 @@ export default defineConfig({
     name:'scout-offline-shell',
     apply:'build',
     generateBundle(_,bundle){
-      const assets=Object.values(bundle).filter(x=>x.fileName.startsWith('assets/')&&!x.fileName.endsWith('.map')).map(x=>'/'+x.fileName)
+      const assets=Object.values(bundle).filter(x=>x.fileName.startsWith('assets/')&&!x.fileName.endsWith('.map')&&!x.fileName.endsWith('.wasm')&&!x.fileName.includes('voice.worker')&&!x.fileName.includes('ort-wasm')).map(x=>'/'+x.fileName)
       const signature=assets.sort().join('\n');let hash=2166136261;for(const char of signature)hash=Math.imul(hash^char.charCodeAt(0),16777619);const version=(hash>>>0).toString(16)+'-'+signature.length
       this.emitFile({type:'asset',fileName:'scout-offline-worker.js',source:`
 const CACHE='scout-shell-${version}', ASSETS=${JSON.stringify(assets)}, SHELL='/app';
