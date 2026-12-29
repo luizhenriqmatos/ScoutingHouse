@@ -7,8 +7,10 @@ import { ReportSheet } from './ReportSheet'
 export function PublicReport({ token }: { token: string }) {
   const [state, setState] = useState<{ status: 'loading' } | { status: 'missing' } | { status: 'ok'; content: ReportContent; expiraEm: string }>({ status: 'loading' })
   useEffect(() => {
-    document.title = 'Relatório de desenvolvimento'
+    const previousTitle = document.title
+    document.title = 'ScoutHouse | Relatório de desenvolvimento'
     void fetchPublicReport(token).then((r) => setState(r ? { status: 'ok', content: r.conteudo, expiraEm: r.expiraEm } : { status: 'missing' }))
+    return () => { document.title = previousTitle }
   }, [token])
   return (
     <div className="public-report" data-theme="light">

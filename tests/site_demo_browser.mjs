@@ -19,6 +19,7 @@ for(const [width,height] of [[1440,900],[768,900],[390,844],[320,800]]){
   })
   await page.goto('http://scout.test/?utm_source=instagram&utm_medium=paid&utm_campaign=scout')
   await page.getByRole('heading',{name:/O jogo termina. O dado fica./i}).waitFor()
+  assert.equal(await page.title(),'ScoutHouse | Scout e desempenho')
   await page.evaluate(()=>document.fonts.ready)
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   assert.ok(await page.locator('.hero h1').evaluate(e=>[...e.querySelectorAll(':scope>span')].every(x=>x.scrollWidth<=x.clientWidth+1)),'headline dentro da coluna '+width)

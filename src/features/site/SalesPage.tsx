@@ -1,4 +1,3 @@
-import {useEffect} from 'react'
 import {Activity,ArrowDown,ArrowRight,ArrowUpRight,CalendarDays,Check,ClipboardCheck,FileText,LockKeyhole,Smartphone,Swords,WifiOff} from 'lucide-react'
 import {ScoutDemo} from './ScoutDemo'
 import {LoadDemo} from './LoadDemo'
@@ -23,7 +22,6 @@ function Brand({footer=false}:{footer?:boolean}){
  return <a className={'site-logo'+(footer?' footer-logo':'')} href="#inicio" aria-label="ScoutHouse · Início"><span className="site-mark">S</span><span>SCOUT<span className="brand-house">HOUSE</span></span></a>
 }
 export function SalesPage(){
- useEffect(()=>{const previous=document.title;document.title='ScoutHouse — Scout ao vivo, controle de carga e relatório pós-jogo';return()=>{document.title=previous}},[])
  return <div className="site">
   <a className="site-skip" href="#inicio">Pular para o conteúdo</a>
   <header className="site-header">

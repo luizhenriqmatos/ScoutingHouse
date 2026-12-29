@@ -53,6 +53,7 @@ try{
  })
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message))
  await page.goto('http://localhost:32291/app')
+ assert.equal(await page.title(),'ScoutHouse | Scout e desempenho')
  await page.getByRole('button',{name:/Clube Demo/}).click({timeout:15000})
  await page.getByRole('button',{name:/Sub-17/}).waitFor()
  const picker=page.locator('.category-picker-2027')
