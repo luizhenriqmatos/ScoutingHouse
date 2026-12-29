@@ -15,3 +15,5 @@ test('production cannot use staging', () => assert.throws(() => validateDeployEn
 test('hosted build rejects an administrative key', () => assert.throws(() => validateDeployEnv(config('preview',stage,'sb_secret_example')), /PUBLISHABLE/))
 test('missing or unknown hosted environment is rejected', () => assert.throws(() => validateDeployEnv({VERCEL:'1'}), /Ambiente/))
 test('spoofed host is rejected', () => assert.throws(() => validateDeployEnv(config('preview',stage+'.example.com')), /URL/))
+test('voice preview cannot be enabled in production',()=>assert.throws(()=>validateDeployEnv({...config('production',prod),VITE_VOICE_PREVIEW:'true'}),/experimental/))
+test('voice preview is permitted on staging',()=>assert.equal(validateDeployEnv({...config('preview',stage),VITE_VOICE_PREVIEW:'true'}),'preview'))

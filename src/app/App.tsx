@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
-import { Activity, ArrowLeft, BarChart3, CalendarDays, Check, ClipboardCheck, LayoutDashboard, TrendingUp, Users } from 'lucide-react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Activity, ArrowLeft, BarChart3, CalendarDays, Check, ClipboardCheck, LayoutDashboard, Mic, TrendingUp, Users } from 'lucide-react'
 import { positionsText, type PositionCode } from '../lib/match'
 import {
   type Athlete, type CalendarEvent, type CategoryData, type CategoryId, type Evaluation, type FinishingMetric,
@@ -41,10 +41,12 @@ import { SyncPanel, SyncPill } from '../features/sync/SyncPanel'
 import { useSync } from '../features/sync/useSync'
 import { WorkspaceOverview } from '../features/workspace/WorkspaceOverview'
 import '../features/workspace/workspace2027.css'
+import '../features/voice/voice.css'
 import type { AppData } from '../types'
 
 /** Limite interno de atletas por categoria em cada clube. */
 const MAX_ATHLETES_PER_CATEGORY = 100
+const VoiceScout = lazy(() => import('../features/voice/VoiceScout').then(m => ({default:m.VoiceScout})))
 
 export function App() {
   const [data, setData] = useState<AppData>(() => loadData())
@@ -383,7 +385,9 @@ export function App() {
     navigateHub('calendar');setCalendarDate(date)
   }
   const clubLabel=sync.team?.name||data.teamName||'Meu time'
-  const pageTitles:Record<TabId,string>={overview:'Visão geral',roster:'Elenco',calendar:'Calendário MD',load:'Controle de carga',evaluations:'Avaliações',scout:'Scout',performance:'Desempenho'}
+  const voiceEnabled = !sync.readOnly && (!sync.enabled || import.meta.env.DEV || import.meta.env.VITE_VOICE_PREVIEW === 'true')
+  if (tab === 'voice' && voiceEnabled) return <main className="app-shell workspace-2027"><Suspense fallback={<p role="status">Carregando Scout por voz…</p>}><VoiceScout key={category} events={current.events} athletes={current.athletes} scopeBase={JSON.stringify([sync.session?.user.id ?? 'local', sync.team?.id ?? 'local', category])} clubName={clubLabel} category={category} onBack={()=>navigateHub('overview')}/></Suspense></main>
+  const pageTitles:Record<TabId,string>={voice:'Scout por voz',overview:'Visão geral',roster:'Elenco',calendar:'Calendário MD',load:'Controle de carga',evaluations:'Avaliações',scout:'Scout',performance:'Desempenho'}
   const lastEvalOf = (athleteId: string) => evaluations.filter((e) => e.athleteId === athleteId).sort((a, b) => a.date.localeCompare(b.date)).pop() ?? null
 
   return <main className={`app-shell workspace-2027 hub-${tab}`}>
@@ -401,6 +405,7 @@ export function App() {
    const selected=id==='calendar'?inEvent||tab===id:tab===id
    return <button key={id} className={selected?'active':''} aria-current={selected?'page':undefined} aria-label={label} onClick={()=>navigateHub(id)} type="button"><Icon size={18}/><span className="tab-label">{label}</span><span className="tab-short">{short}</span>{count!==null&&<b>{count}</b>}</button>
   })}</nav>
+  {tab==='overview'&&voiceEnabled&&<button type="button" className="voice-entry" onClick={()=>navigateHub('voice')}><Mic size={23}/><span><b>Scout por voz</b><small>Grave ou importe áudio e revise o relatório pós-jogo.</small></span><span>Experimental ›</span></button>}
   {tab==='overview'&&<WorkspaceOverview clubName={clubLabel} data={current} today={todayIso()} readOnly={sync.readOnly} connected={Boolean(sync.team&&sync.session)} onAgenda={jumpToAgenda} onRoster={()=>navigateHub('roster')} onEvaluations={()=>navigateHub('evaluations')} onLoad={event=>{navigateHub('load');setLoadEvent(event??null)}} onScout={startScout} onPerformance={openPerformance}/>}
   {eventBar}{tab === 'roster' && <RosterTab category={category} athletes={current.athletes} activeId={activeAthlete?.id ?? ''} onActive={setActiveAthleteId} onAdd={addAthlete} onUpdate={updateAthlete} onRemove={removeAthlete} onOpenFile={setFileAthleteId} />}{tab === 'evaluations' && <EvaluationsTab athletes={current.athletes} evaluations={evaluations} today={todayIso()} readOnly={sync.readOnly} onNew={(athlete) => setEvalTarget({ athlete, existing: null })} onOpenFile={(athlete) => setFileAthleteId(athlete.id)} onReport={(athlete) => setReportAthleteId(athlete.id)} />}{fileAthlete && <AthleteFile athlete={fileAthlete} category={category} sessions={current.sessions} evaluations={evaluations} readOnly={sync.readOnly} onNewEvaluation={() => setEvalTarget({ athlete: fileAthlete, existing: null })} onEditEvaluation={(evaluation) => setEvalTarget({ athlete: fileAthlete, existing: evaluation })} onDeleteEvaluation={deleteEvaluation} onReport={() => setReportAthleteId(fileAthlete.id)} onClose={() => setFileAthleteId('')} />}{evalTarget && <EvaluationForm athlete={evalTarget.athlete} existing={evalTarget.existing} previous={evalTarget.existing ? previousOf(evaluations, evalTarget.existing) : lastEvalOf(evalTarget.athlete.id)} evaluator={evaluator} today={todayIso()} onSave={saveEvaluation} onClose={() => setEvalTarget(null)} />}{reportAthlete && <ParentReport athlete={reportAthlete} roster={current.athletes} teamId={sync.team?.id ?? null} readOnly={sync.readOnly} category={category} clubName={sync.team?.name || data.teamName} coachName={sync.profileName} sessions={current.sessions} evaluations={evaluations} today={todayIso()} onClose={() => setReportAthleteId('')} />}{tab === 'calendar' && <CalendarTab key={category} initialDate={calendarDate} events={current.events} onSaveDay={saveCalendarDay} onRemoveDay={removeCalendarDay} onStartScout={startScout} onOpenPerformance={openPerformance} onOpenLoad={(event) => { setLoadEvent(event); setTab('load'); window.scrollTo({top:0}) }} />}{tab === 'load' && <LoadTab key={`${sync.team?.id ?? 'local'}:${category}`} teamId={sync.team?.id??null} clubName={sync.team?.name||data.teamName} category={category} athletes={current.athletes} events={current.events} initialEvent={loadEvent} readOnly={sync.readOnly} />}{tab === 'scout' && <ScoutTab mode={mode} setMode={setMode} scoutDay={scoutDay} onClearContext={() => setScoutDay(null)} onOpenCalendar={() => setTab('calendar')} athletes={current.athletes} activeAthlete={activeAthlete} stats={activeStats} onActive={setActiveAthleteId} onIncrement={increment} onReset={resetStats} onFinish={finishSession} />}{tab === 'performance' && <PerformanceTab key={scoutDay?.id ?? 'categoria'} category={category} athletes={current.athletes} sessions={eventSessions} event={scoutDay} readOnly={sync.readOnly} onEdit={setEditing} onDelete={deleteSession} />}{editing && <SessionEditor session={editing} onSave={(stats) => updateSession(editing.id, stats)} onClose={() => setEditing(null)} />}{report && <SessionReportModal session={report} onClose={() => setReport(null)} onCopy={copyReport} onDownload={downloadReport} />}{liveEvent && category && sync.team && sync.session && <LiveMatch onPositions={setAthletePositions} teamId={sync.team.id} clubName={sync.team.name || data.teamName} category={category} event={liveEvent} athletes={current.athletes} user={{ id: sync.session.user.id, name: operator || sync.profileName || sync.session.user.email || 'Observador' }} readOnly={sync.readOnly} onClose={() => setLiveEvent(null)} onSessions={saveMatchSessions} />}{operatorAsk && <OperatorPrompt initial={operator || sync.profileName} onConfirm={confirmOperator} onCancel={() => setOperatorAsk(null)} />}{syncPanel}{toast && <div className="toast"><Check size={16} /> {toast}</div>}</main>
 }

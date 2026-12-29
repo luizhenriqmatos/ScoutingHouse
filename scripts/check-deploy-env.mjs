@@ -10,6 +10,7 @@ const projectRefs = Object.freeze({
 export function validateDeployEnv(env) {
   if (env.VERCEL_ENV === 'development' || (!env.VERCEL_ENV && env.VERCEL !== '1')) return 'local'
   const target = env.VERCEL_ENV
+  if (target === 'production' && env.VITE_VOICE_PREVIEW === 'true') throw new Error('Scout por Voz experimental não pode ser ativado em produção.')
   if (!Object.hasOwn(projectRefs, target)) throw new Error('Ambiente Vercel ausente ou não reconhecido.')
   const expected = 'https://' + projectRefs[target] + '.supabase.co'
   if (env.VITE_SUPABASE_URL?.trim() !== expected) {
