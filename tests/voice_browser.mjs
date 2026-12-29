@@ -22,6 +22,8 @@ try{
  const page=await context.newPage();page.on('pageerror',e=>console.log('pageerror',e.message));page.on('console',m=>{if(m.type()==='error')console.log('console',m.text().slice(0,300))})
  async function openVoice(){await page.goto(url);await page.getByRole('button',{name:/Sub-17/}).click();await page.getByRole('button',{name:/Scout por voz/}).click();await page.getByLabel('Partida do calendário').selectOption('voice-game');await page.getByRole('checkbox').first().check()}
  await openVoice()
+ await page.getByRole('note').getByText('Beta — use em paralelo ao scout oficial.').waitFor()
+ await page.getByText(/Gravações longas e celulares ainda estão em homologação/).waitFor()
  if(!process.env.VOICE_REAL_AUDIO){
   await page.getByRole('button',{name:'Gravar dentro do Round1'}).click()
   await page.getByRole('button',{name:'Pausar',exact:true}).waitFor({timeout:20000})

@@ -17,3 +17,6 @@ test('missing or unknown hosted environment is rejected', () => assert.throws(()
 test('spoofed host is rejected', () => assert.throws(() => validateDeployEnv(config('preview',stage+'.example.com')), /URL/))
 test('voice preview cannot be enabled in production',()=>assert.throws(()=>validateDeployEnv({...config('production',prod),VITE_VOICE_PREVIEW:'true'}),/experimental/))
 test('voice preview is permitted on staging',()=>assert.equal(validateDeployEnv({...config('preview',stage),VITE_VOICE_PREVIEW:'true'}),'preview'))
+
+test('voice beta is permitted on the production database only',()=>assert.equal(validateDeployEnv({...config('production',prod),VITE_VOICE_BETA:'true'}),'production'))
+test('voice beta cannot use staging or the preview flag in production',()=>{assert.throws(()=>validateDeployEnv({...config('production',stage),VITE_VOICE_BETA:'true'}),/URL/);assert.throws(()=>validateDeployEnv({...config('production',prod),VITE_VOICE_BETA:'true',VITE_VOICE_PREVIEW:'true'}),/experimental/);assert.throws(()=>validateDeployEnv({...config('preview',stage),VITE_VOICE_BETA:'true'}),/beta/)})
