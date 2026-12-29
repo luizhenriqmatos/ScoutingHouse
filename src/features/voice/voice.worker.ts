@@ -13,12 +13,12 @@ if(env.backends.onnx.wasm){
 const ctx=self as unknown as {onmessage:(e:MessageEvent<{samples:Float32Array}>)=>void;postMessage:(data:unknown)=>void}
 ctx.onmessage=async ({data})=>{
  try{
-  ctx.postMessage({kind:'status',text:'Preparando modelo de voz (primeiro uso exige internet)…'})
+  ctx.postMessage({kind:'status',stage:'model',text:'Preparando modelo de voz (primeiro uso exige internet)…'})
   const asr=await pipeline('automatic-speech-recognition','onnx-community/whisper-small',{
    revision:'36050c46d777d46dc4b5f43f6d90574fc38f8732',device:'wasm',dtype:'q8',
-   progress_callback:(p)=>{if(p.status==='progress')ctx.postMessage({kind:'status',text:'Baixando modelo: '+Math.round(p.progress)+'% do arquivo atual'})}
+   progress_callback:(p)=>{if(p.status==='progress')ctx.postMessage({kind:'status',stage:'model',fileProgress:Math.round(p.progress),text:'Baixando modelo: '+Math.round(p.progress)+'% do arquivo atual'})}
   })
-  ctx.postMessage({kind:'status',text:'Transcrevendo gravação neste dispositivo…'})
+  ctx.postMessage({kind:'status',stage:'inference',text:'Transcrevendo gravação neste dispositivo…'})
   const output=await asr(data.samples,{language:'portuguese',task:'transcribe',return_timestamps:true,chunk_length_s:25,stride_length_s:4})
   const o=Array.isArray(output)?output[0]:output
   const words:Word[]=(o?.chunks??[]).filter(c=>typeof c.timestamp[0]==='number').map(c=>({start:c.timestamp[0]!,end:typeof c.timestamp[1]==='number'?c.timestamp[1]:data.samples.length/16000,text:c.text}))

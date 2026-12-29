@@ -14,7 +14,7 @@ try{
  const game={id:'voice-game',type:'Jogo',title:'Amistoso de teste',date:'2026-12-29',opponent:'Visitante',location:'',mdTag:'MD'}
  await context.addInitScript(({game})=>{if(!localStorage.getItem('scouthouse_hub_state_v1'))localStorage.setItem('scouthouse_hub_state_v1',JSON.stringify({teamName:'Clube fictício',tombstones:[],categories:{'Sub-17':{athletes:[{id:'a',name:'Atleta teste',number:'7',positions:'MC',age:'17',height:'',weight:'',dominantFoot:'Direita'},{id:'b',name:'Outro atleta',number:'1',positions:'GOL',age:'17',height:'',weight:'',dominantFoot:'Direita'}],events:[game],stats:{},sessions:[],evaluations:[]}}}))},{game})
  // Deterministic worker fixture isolates UI/storage from external model download. Real ASR is a separate test.
- if(!process.env.VOICE_REAL_AUDIO)await context.route('**/assets/voice.worker-*.js',route=>route.fulfill({status:200,contentType:'application/javascript',body:"self.onmessage=()=>self.postMessage({kind:'done',text:'passe certo do 7, passe errado do 1.',words:[{text:'passe',start:0,end:.2},{text:'certo',start:.2,end:.4},{text:'do',start:.4,end:.5},{text:'7,',start:.5,end:.6},{text:'passe',start:1,end:1.2},{text:'errado',start:1.2,end:1.4},{text:'do',start:1.4,end:1.6},{text:'1.',start:1.6,end:1.7}]})"}))
+ if(!process.env.VOICE_REAL_AUDIO)await context.route('**/assets/voice.worker-*.js',route=>route.fulfill({status:200,contentType:'application/javascript',body:"self.onmessage=()=>{self.postMessage({kind:'status',stage:'model',fileProgress:25,text:'Baixando modelo'});setTimeout(()=>self.postMessage({kind:'status',stage:'inference',text:'Transcrevendo gravação neste dispositivo…'}),750);setTimeout(()=>self.postMessage({kind:'done',text:'passe certo do 7, passe errado do 1.',words:[{text:'passe',start:0,end:.2},{text:'certo',start:.2,end:.4},{text:'do',start:.4,end:.5},{text:'7,',start:.5,end:.6},{text:'passe',start:1,end:1.2},{text:'errado',start:1.2,end:1.4},{text:'do',start:1.4,end:1.6},{text:'1.',start:1.6,end:1.7}]}),2600)}"}))
  else {
   context.on('requestfailed',r=>console.log('request failed',r.url().split('?')[0],r.failure()?.errorText))
   if(process.env.VOICE_MODEL_DIR)await context.route('https://huggingface.co/onnx-community/whisper-small/resolve/36050c46d777d46dc4b5f43f6d90574fc38f8732/**',async route=>{const prefix='/onnx-community/whisper-small/resolve/36050c46d777d46dc4b5f43f6d90574fc38f8732/';const name=new URL(route.request().url()).pathname.slice(prefix.length);const file=join(process.env.VOICE_MODEL_DIR,name);if(!existsSync(file))return route.fulfill({status:404});return route.fulfill({status:302,headers:{location:new URL('/__voice-model/'+name,url).href,'access-control-allow-origin':'*'}})})
@@ -42,7 +42,15 @@ try{
   assert.equal(await page.getByRole('alert').count(),0,'ASR não terminou com sucesso')
   assert.ok(await page.locator('.voice-row').count()>0,'ASR sem lances candidatos')
  }else{
+  await page.getByRole('progressbar',{name:'Percentual do arquivo atual do modelo'}).waitFor()
+  await page.getByRole('progressbar',{name:'Processamento sem percentual disponível'}).waitFor()
+  await page.getByText(/Tempo decorrido:/).waitFor()
+  await page.getByRole('button',{name:'Cancelar sem apagar o áudio'}).click()
+  assert.equal(await page.locator('.voice-file').count(),2)
+  assert.equal(await page.getByRole('heading',{name:'Revisão do scout'}).count(),0)
+  await page.getByRole('button',{name:'Transcrever e identificar lances'}).click()
   await page.getByRole('heading',{name:'Revisão do scout'}).waitFor({timeout:25000})
+  const auditDl=page.waitForEvent('download');await page.getByRole('button',{name:'Exportar revisão (todos os lances)'}).click();assert.match((await auditDl).suggestedFilename(),/revisao/)
   const generate=page.getByRole('button',{name:'Gerar relatório dos lances confirmados'})
   assert.equal(await generate.isEnabled(),false)
   await page.getByRole('button',{name:'Confirmar',exact:true}).first().click()
