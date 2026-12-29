@@ -73,7 +73,7 @@ try{
    const p=await shell.newPage();await p.goto('http://127.0.0.1:'+server.address().port+'/app')
    await p.waitForFunction(()=>!!navigator.serviceWorker?.controller,{},{timeout:20000})
    await shell.setOffline(true);await p.reload({waitUntil:'domcontentloaded'})
-   await p.getByText('SCOUTHOUSE',{exact:true}).first().waitFor({timeout:15000})
+   await p.getByText('ROUND1',{exact:true}).first().waitFor({timeout:15000})
    assert.ok(await p.evaluate(()=>navigator.onLine===false))
    console.log('✓ shell PWA reabre sem rede real no navegador, recursos locais')
    await shell.close()
