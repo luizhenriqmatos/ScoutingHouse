@@ -18,7 +18,7 @@ for(const [width,height] of [[1440,900],[768,900],[390,844],[320,800]]){
     return route.fulfill({status:200,contentType:ct,body:readFileSync(p)})
   })
   await page.goto('http://scout.test/?utm_source=instagram&utm_medium=paid&utm_campaign=scout')
-  await page.getByRole('heading',{name:/O jogo termina. O dado fica./i}).waitFor()
+  await page.getByRole('heading',{name:/Leia o jogo. Decida com dados./i}).waitFor()
   assert.equal(await page.title(),'Round1 | Scout e desempenho')
   await page.evaluate(()=>document.fonts.ready)
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)

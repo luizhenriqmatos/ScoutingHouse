@@ -15,7 +15,7 @@ export function PublicLoadForm({token}:{token:string}){
   useEffect(()=>{let active=true;setState('loading');fetchForm(token).then(data=>{if(active){setForm(data);setState(data?'ready':'invalid')}}).catch(()=>{if(active)setState('error')});return()=>{active=false}},[token,attempt])
   const canSubmit=pse!==null&&minutes!==''&&validLoad(pse,Number(minutes))
   async function submit(){if(!canSubmit||busy)return;setBusy(true);setError('');try{if(await sendForm(token,pse!,Number(minutes))){setState('done');setForm(null);window.history.replaceState(null,'',window.location.pathname)}else{setState('invalid')}}catch{setError('Não foi possível confirmar o envio. Tente novamente ou peça à comissão para conferir a resposta.')}finally{setBusy(false)}}
-  return <main className="load-public"><div className="load-public-brand"><span className="brand-mark">S</span><b>SCOUTHOUSE LOAD</b></div><div className="load-card">
+  return <main className="load-public"><div className="load-public-brand"><span className="brand-mark">R1</span><b>ROUND1 · CARGA DE TREINO</b></div><div className="load-card">
     {state==='loading'&&<p role="status">Abrindo formulário...</p>}
     {state==='error'&&<><h1>Não foi possível abrir</h1><p>Confira sua conexão e tente novamente.</p><button className="primary-button" onClick={()=>setAttempt(x=>x+1)}>Tentar novamente</button></>}
     {state==='invalid'&&<><h1>Link indisponível</h1><p>Este link pode ter sido usado, substituído, expirado ou encerrado. Peça um novo à comissão.</p></>}

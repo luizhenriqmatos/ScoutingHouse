@@ -27,7 +27,7 @@ function RootRouter(){
   // Link payload stays in the fragment. Handle navigation between individual links in the same tab.
   return pseToken!==null?<PublicLoadForm key={pseToken} token={pseToken}/>:isLegalKind(legalPage)?<LegalPage kind={legalPage}/>:reportToken?<PublicReport token={reportToken}/>:currentRootView()==='site'?<SalesPage/>:<App/>
 }
-createRoot(document.getElementById('root')!).render(<StrictMode><Suspense fallback={<main className="app-shell" role="status">Carregando ScoutHouse...</main>}><RootRouter/></Suspense></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><Suspense fallback={<main className="app-shell" role="status">Carregando Round1…</main>}><RootRouter/></Suspense></StrictMode>)
 
 // No service worker in development. A previous successful, authenticated visit is required to resume.
 if(import.meta.env.PROD && 'serviceWorker' in navigator && window.isSecureContext){

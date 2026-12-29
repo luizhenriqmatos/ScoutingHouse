@@ -29,7 +29,7 @@ export function AcceptGate({ sync, onAccept }: { sync: SyncApi; onAccept: () => 
       <div className="access-card narrow accept-card">
         <div className="eyebrow">ANTES DE CONTINUAR · VERSÃO {LEGAL_VERSION}</div>
         <h1 className="accept-title">Termos de Uso e Privacidade</h1>
-        <p className="report-meta">O ScoutHouse guarda dados de atletas, muitos deles menores de idade. Leia como tratamos esses dados e aceite para usar o app.</p>
+        <p className="report-meta">O Round1 guarda dados de atletas, muitos deles menores de idade. Leia como tratamos esses dados e aceite para usar o app.</p>
         <LegalCheck checked={checked} onChange={(value) => { setChecked(value); if (value) setError('') }} onOpenLegal={setLegal} error={error && !checked ? error : undefined} />
         {error && checked && <div className="notice error" role="alert">{error}</div>}
         <button className="primary-button full-button" onClick={() => void submit()} disabled={busy} type="button">{busy ? 'Registrando…' : 'Aceitar e continuar'}</button>

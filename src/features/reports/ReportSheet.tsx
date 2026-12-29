@@ -41,7 +41,7 @@ export function ReportSheet({ content: c, titleId }: { content: ReportContent; t
       ) : <section><h3>Avaliação do treinador</h3><p className="sheet-hint">Ainda não há avaliação registrada para este atleta.</p></section>}
       {c.emCampo.length > 0 && <section><h3>Em campo</h3><ul className="sheet-list">{c.emCampo.map((line) => <li key={line}>{line}</li>)}</ul></section>}
       {c.mensagem && <section className="sheet-message"><h3>Mensagem do treinador</h3><p>{c.mensagem}</p>{c.treinador && <p className="sheet-sign">{c.treinador}</p>}</section>}
-      <footer className="sheet-foot">Relatório gerado pelo ScoutHouse</footer>
+      <footer className="sheet-foot">Relatório gerado pelo Round1</footer>
     </article>
   )
 }

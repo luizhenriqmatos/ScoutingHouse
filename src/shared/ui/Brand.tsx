@@ -6,8 +6,8 @@ import './brand.css'
 export function Brand({ children }: { children?: ReactNode }) {
   return (
     <div className="topline">
-      <span className="brand-mark">S</span>
-      <span className="wordmark">SCOUTHOUSE</span>
+      <span className="brand-mark">R1</span>
+      <span className="wordmark">ROUND1</span>
       <span className="topline-actions">{children}<ThemeToggle /></span>
     </div>
   )

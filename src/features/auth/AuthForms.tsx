@@ -53,10 +53,10 @@ export function AuthForms({ sync, onOpenLegal, initialMode = 'in' }: { sync: Syn
     } else if (mode === 'up') {
       const result = await sync.signUp(address, password, { fullName: name.trim(), legalVersion: LEGAL_VERSION })
       if (result.error) setMessage({ tone: 'error', text: result.error })
-      else if (result.needsConfirmation) { setMode('in'); setPassword(''); setConfirm(''); setMessage({ tone: 'info', text: `Conta criada. Abra o e-mail enviado para ${address}, clique no link de confirmação e depois entre aqui.` }) }
+      else if (result.needsConfirmation) { setMode('in'); setPassword(''); setConfirm(''); setMessage({ tone: 'info', text: `Confirme seu e-mail. Enviamos um link para ${address}. Abra a mensagem, confirme a conta e volte para entrar.` }) }
     } else {
       const err = await sync.requestPasswordReset(address)
-      setMessage(err ? { tone: 'error', text: err } : { tone: 'info', text: `Se existir uma conta com ${address}, chegou um e-mail com o link para criar uma nova senha. O link abre o ScoutHouse já pedindo a senha nova.` })
+      setMessage(err ? { tone: 'error', text: err } : { tone: 'info', text: `Se houver uma conta com ${address}, você receberá um link para definir uma nova senha no Round1.` })
     }
     setBusy(false)
   }
@@ -65,11 +65,11 @@ export function AuthForms({ sync, onOpenLegal, initialMode = 'in' }: { sync: Syn
   return (
     <form onSubmit={submit} className="sync-form auth-form" noValidate={mode === 'up'}>
       <h2 id="sync-title" className="editor-title">{title}</h2>
-      {sync.pendingInvite && <div className="notice info">Você recebeu um convite (código {sync.pendingInvite}). Entre ou crie sua conta e você entra direto no time.</div>}
+      {sync.pendingInvite && <div className="notice info">Convite da comissão: {sync.pendingInvite}. Entre ou crie uma conta para acessar o clube.</div>}
       {mode === 'forgot'
-        ? <p className="report-meta">Informe o e-mail da conta. Vamos mandar um link para você criar uma senha nova.</p>
-        : mode === 'in' && !sync.pendingInvite && <p className="report-meta">Entre para guardar os dados na nuvem e usar o ScoutHouse em mais de um aparelho. O que já está neste aparelho sobe automaticamente na primeira vez.</p>}
-      {mode === 'up' && <p className="report-meta">Crie sua conta de treinador. Depois você cria o clube ou entra em um com código de convite.</p>}
+        ? <p className="report-meta">Informe o e-mail da sua conta. Enviaremos um link para redefinir a senha.</p>
+        : mode === 'in' && !sync.pendingInvite && <p className="report-meta">Entre com sua conta para acessar o clube e sincronizar seus registros. Os dados locais deste aparelho são enviados na primeira conexão.</p>}
+      {mode === 'up' && <p className="report-meta">Crie sua conta para configurar um clube ou aceitar o convite da comissão.</p>}
 
       {mode === 'up' && <label htmlFor="auth-name">Nome completo<input id="auth-name" autoComplete="name" required value={name} onChange={(e) => setName(e.target.value)} aria-invalid={Boolean(errors.name)} placeholder="Ex.: Marcos Teixeira" />{errors.name && <small className="field-error" role="alert">{errors.name}</small>}</label>}
       <label htmlFor="auth-email">E-mail<input id="auth-email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={Boolean(errors.email)} />{errors.email && <small className="field-error" role="alert">{errors.email}</small>}</label>

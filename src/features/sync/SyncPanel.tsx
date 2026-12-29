@@ -152,7 +152,7 @@ function SignedIn({ sync }: { sync: SyncApi }) {
   }
 
   const last = sync.lastSyncAt ? new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(sync.lastSyncAt)) : '—'
-  const whatsapp = (invite: Invite) => `https://wa.me/?text=${encodeURIComponent(`Convite para a comissão técnica no ScoutHouse (${ROLE_LABEL[invite.role]}). Abra o link e crie sua conta: ${link(invite)}`)}`
+  const whatsapp = (invite: Invite) => `https://wa.me/?text=${encodeURIComponent(`Convite para a comissão técnica no Round1 (${ROLE_LABEL[invite.role]}). Abra o link e crie sua conta: ${link(invite)}`)}`
 
   return (
     <div className="sync-signed">

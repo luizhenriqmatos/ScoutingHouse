@@ -16,12 +16,12 @@ export function AuthScreen({ sync }: { sync: SyncApi }) {
       <Brand />
       <section className="access-grid">
         <div className="access-copy">
-          <div className="eyebrow">DESENVOLVIMENTO DE ATLETAS DE BASE</div>
-          <h1>Cada atleta,<br /><em>cada evolução registrada.</em></h1>
-          <p>Avaliações periódicas, histórico de cada atleta e scout de jogo, tudo organizado para a sua comissão técnica.</p>
+          <div className="eyebrow">SCOUT E ANÁLISE DE DESEMPENHO</div>
+          <h1>Seu próximo<br /><em>scout começa aqui.</em></h1>
+          <p>Acesse o elenco, o calendário, o scout ao vivo e as análises da sua comissão.</p>
           <ul className="access-points">
-            <li><ShieldCheck size={16} /> Dados do clube salvos na nuvem, acessíveis só pela sua comissão</li>
-            <li><Users size={16} /> Convide treinadores e analistas com o papel certo</li>
+            <li><ShieldCheck size={16} /> Dados do clube com acesso por permissão</li>
+            <li><Users size={16} /> Trabalhe com os observadores e analistas da comissão</li>
           </ul>
         </div>
         <div className="access-card"><AuthForms sync={sync} onOpenLegal={setLegal} initialMode={new URLSearchParams(window.location.search).has('cadastro') ? 'up' : 'in'} /></div>
