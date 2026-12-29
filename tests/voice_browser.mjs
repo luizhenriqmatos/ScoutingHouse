@@ -32,6 +32,7 @@ try{
  }
  const wav=Buffer.alloc(44+32000*2);wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(16000,24);wav.writeUInt32LE(32000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40)
  await page.getByLabel('Importar áudio existente').setInputFiles(process.env.VOICE_REAL_AUDIO||{name:'teste.wav',mimeType:'audio/wav',buffer:wav})
+ if(!process.env.VOICE_REAL_AUDIO){await page.getByLabel('Importar áudio existente').setInputFiles({name:'teste-copia.wav',mimeType:'audio/wav',buffer:wav});await page.getByText(/Este áudio já está salvo/).waitFor();assert.equal(await page.locator('.voice-file').count(),2)}
  await page.getByRole('button',{name:'Transcrever e identificar lances'}).click()
  if(process.env.VOICE_REAL_AUDIO){
   await page.getByRole('heading',{name:'Revisão do scout'}).or(page.getByRole('alert')).waitFor({timeout:300000})
