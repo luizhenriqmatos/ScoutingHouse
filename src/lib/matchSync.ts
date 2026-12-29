@@ -114,7 +114,9 @@ export async function fetchMatchBundle(matchId: string) {
     for (const column of order) query = query.order(column, { ascending: true })
     const { data, count, error,status } = await query.range(from,to).abortSignal(AbortSignal.timeout(8000))
     if(error)throw readError(status,error.message)
-    return { rows: (data ?? []) as Array<Record<string, unknown>>, total: count }
+    const rows:unknown=data??[]
+    if(!Array.isArray(rows)||rows.some(row=>!row||typeof row!=='object'||Array.isArray(row)))throw new MatchReadError('Formato de leitura inválido em '+table,false)
+    return { rows: rows as Array<Record<string, unknown>>, total: count }
   }, PAGE_SIZE, row => { const id=row[identity]; return typeof id === 'string' ? id : '' })
   const [m, p, e, o] = await Promise.all([
     client.from('matches').select('*').eq('id', matchId).abortSignal(AbortSignal.timeout(8000)).single(),
