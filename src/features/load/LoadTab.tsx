@@ -68,9 +68,9 @@ export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,r
     setBusy(true);setError('');setNotice('')
     try{await action();if(refresh)setRevision(r=>r+1)}catch(err){setError(err instanceof Error?err.message:'Não foi possível concluir.') }finally{setBusy(false)}
   }
-  if(!teamId)return <section className="content-section"><h2>ScoutHouse Load</h2><p>Conecte-se a um clube para abrir coletas e acessar relatórios de carga.</p></section>
+  if(!teamId)return <section className="content-section"><h2>Round1 | Controle de carga</h2><p>Conecte-se a um clube para abrir coletas e acessar relatórios de carga.</p></section>
   return <section className="load-section content-section">
-    <div className="load-print-only"><h1>ScoutHouse Load</h1><p>{clubName} · {category} · {formatDate(week)} a {formatDate(end)}</p></div>
+    <div className="load-print-only"><h1>Round1 | Controle de carga</h1><p>{clubName} · {category} · {formatDate(week)} a {formatDate(end)}</p></div>
     <div className="section-heading"><div><h2>Controle de carga</h2><p>{clubName} · {category} · Registro de esforço por sessão</p></div><button className="secondary-button load-no-print" onClick={()=>setRevision(x=>x+1)} disabled={loading||busy}><RefreshCw size={16}/> Atualizar respostas</button></div>
     <div className="load-toolbar load-no-print">
       <button className="icon-button" type="button" aria-label="Semana anterior" onClick={()=>setWeek(toIsoDate(addDays(fromIsoDate(week),-7)))} disabled={busy}><ChevronLeft size={18}/></button>

@@ -19,7 +19,15 @@ try{
  if(process.env.SCOUT_SCHEMA_SQL) await db.exec(readFileSync(new URL('../supabase/migrations/20261227000000_scout_reference_catalog.sql',import.meta.url),'utf8'))
  await db.exec(readFileSync(new URL('../supabase/migrations/20261227010000_scout_atomic_close.sql',import.meta.url),'utf8'))
  await db.exec(readFileSync(new URL('../supabase/migrations/20261228000000_scout_observer_sync.sql',import.meta.url),'utf8'))
+ await db.exec(readFileSync(new URL('../supabase/migrations/20261228010000_scout_official_sessions_guard.sql',import.meta.url),'utf8'))
  const preflight=await q(readFileSync(new URL('../supabase/checks/offline_preflight.sql',import.meta.url),'utf8'));assert.equal(preflight.length,7);assert.ok(preflight.every(r=>r.resultado==='OK'));pass('7 guardas offline de schema e grants verificadas')
+ const releaseSql=readFileSync(new URL('../supabase/checks/release_preflight.sql',import.meta.url),'utf8')
+ const releaseScan=async()=>await q(releaseSql)
+ const release=await releaseScan();assert.equal(release.length,12);assert.equal(release.filter(r=>r.item.startsWith('trigger ')&&r.resultado==='OK').length,4);
+ if(process.env.SCOUT_SCHEMA_SQL) assert.ok(release.every(r=>r.resultado==='OK'),JSON.stringify(release))
+ await db.exec('alter table public.scout_sessions disable trigger scout_sessions_linked_guard');
+ assert.equal((await releaseScan()).find(r=>r.item==='trigger scout_sessions_linked_guard').resultado,'BLOQUEIO');
+ await db.exec('alter table public.scout_sessions enable trigger scout_sessions_linked_guard');pass('preflight detecta guarda desligada')
  await q('insert into auth.users values ($1),($2),($3)',[A,B,R])
  await role('postgres',A)
  await q("insert into teams(id,name,created_by) values($1,'Clube fictício',$2)",[T,A])
@@ -27,6 +35,7 @@ try{
  await q("insert into calendar_events(team_id,id,category,type,title,date,inicio_previsto) values($1,'e1','Sub-17','Jogo','Partida fictícia','2026-12-26','2026-12-26T15:00:00Z')",[T])
  await q("insert into matches(id,team_id,category,calendar_event_id,match_date,status,phase,period,clock_base_seconds,commander_user_id,commander_name) values($1,$2,'Sub-17','e1','2026-12-26','live','first',1,600,$3,'A')",[M,T,A])
  await q("insert into match_players(match_id,team_id,athlete_id,athlete_name,sector,starter,on_field) values($1,$2,'a','Atleta A','ATA',true,true),($1,$2,'b','Atleta B','MEI',true,true)",[M,T])
+ assert.equal((await releaseScan()).find(r=>r.item==='nenhuma partida em preparação ou ao vivo').resultado,'BLOQUEIO');pass('preflight bloqueia jogo em andamento')
  const add=async(n,kind,athlete,user)=>q("insert into match_events(id,match_id,team_id,kind,athlete_id,period,clock_seconds,created_by) values($1,$2,$3,$4,$5,1,300,$6)",[eid(n),M,T,kind,athlete,user])
  await add(1,'goal','a',A);await add(2,'shot_on_target','a',A);await add(3,'pass_ok','b',B)
  await role('authenticated',A)
@@ -64,6 +73,21 @@ try{
  const result=await close(current,expected)
  assert.equal(result.already_closed,false);assert.equal(result.sessions.length,2);assert.equal(result.sessions[0].goals,1);assert.equal(result.sessions[0].shots_on_target,2);assert.equal(result.sessions[1].accurate_passes,3);pass('fechamento e sessões persistidos juntos')
  const again=await close(current,expected);assert.equal(again.already_closed,true);assert.deepEqual(again.sessions,result.sessions);pass('retry não duplica nem sobrescreve')
+ await role('authenticated',B);
+ await assert.rejects(()=>q("update scout_sessions set accurate_passes=999 where match_id=$1 and athlete_id='b'",[M]),/Sessão de jogo ao vivo protegida/);
+ await assert.rejects(()=>q("update scout_sessions set match_id=null where match_id=$1 and athlete_id='b'",[M]),/Sessão de jogo ao vivo protegida/);
+ await assert.rejects(()=>q("update scout_sessions set deleted_at=now() where match_id=$1 and athlete_id='b'",[M]),/Sessão de jogo ao vivo protegida/);
+ await assert.rejects(()=>q("insert into scout_sessions(team_id,id,category,match_id) values($1,'match-forged','Sub-17',$2)",[T,M]),/Sessão de jogo ao vivo protegida/);
+ assert.equal((await q("select accurate_passes from scout_sessions where match_id=$1 and athlete_id='b'",[M]))[0].accurate_passes,3);
+ pass('analista não adultera, desvincula, exclui ou forja sessão oficial');
+ await assert.rejects(()=>q("update match_events set team_id=$1 where id=$2",['dddddddd-dddd-4ddd-8ddd-dddddddddddd',eid(4)]),/Identidade da partida protegida|Jogo encerrado/);pass('evento protegido contra mudança de identidade');
+ await role('authenticated',A);
+ await assert.rejects(()=>q("delete from scout_sessions where match_id=$1",[M]),/Sessão de jogo ao vivo protegida|permission denied/);
+ await assert.rejects(()=>q("delete from matches where id=$1",[M]),/Partida protegida|permission denied/);
+ await assert.rejects(()=>q("update matches set calendar_event_id='changed' where id=$1",[M]),/Identidade da partida protegida/);
+ pass('comando não exclui nem desloca partida consolidada');
+ const protectedRetry=await close(current,expected);assert.deepEqual(protectedRetry.sessions,result.sessions);pass('retry retorna os totais originalmente persistidos');
+
  await role('authenticated',B);await add(5,'pass_bad','b',B);assert.equal((await q('select status from match_events where id=$1',[eid(5)]))[0].status,'revisao');assert.equal((await q("select wrong_passes from scout_sessions where match_id=$1 and athlete_id='b'",[M]))[0].wrong_passes,0);pass('lance tardio preservado para revisão')
  await role('authenticated',A);await assert.rejects(()=>add(6,'period_end',null,A),/revisão/);pass('fim de período tardio não altera espelhos')
  await role('authenticated',B);await assert.rejects(()=>q("update match_events set deleted_at=now() where id=$1",[eid(4)]),/revisão/);pass('desfazer tardio não altera relatório oficial')
@@ -100,6 +124,15 @@ try{
  assert.deepEqual(actual,[['a',30,0],['b',65,0],['c',60,1]]);pass('minutagem 30/65/60 verificada em dois tempos; reserva não utilizado ausente')
  await assert.rejects(()=>act(112,'sub_in','d',2,2500),/revisão/);pass('substituição tardia bloqueada')
  const retry2=await close2(expected2);assert.deepEqual(retry2.sessions,closed2.sessions);pass('retry após perda de resposta preserva sessões do ensaio')
+ await role('postgres',A);
+ await q("update scout_sessions set accurate_passes=999 where match_id=$1 and athlete_id='b'",[M]);
+ assert.equal((await releaseScan()).find(r=>r.item==='sessões atômicas conciliadas com eventos e minutos').resultado,'BLOQUEIO')
+ await q("update scout_sessions set accurate_passes=3 where match_id=$1 and athlete_id='b'",[M])
+ pass('gate detecta adulteração anterior à proteção')
+ const finalGate=await releaseScan()
+ assert.equal(finalGate.find(r=>r.item==='nenhuma partida em preparação ou ao vivo').resultado,'OK')
+ if(process.env.SCOUT_SCHEMA_SQL) assert.ok(finalGate.every(r=>r.resultado==='OK'),JSON.stringify(finalGate))
+ pass('gate após encerramentos reconciliados');
  console.log(count+' cenários de fechamento SQL aprovados')
 }catch(e){console.error(String(e),e.where||'',e.detail||'');process.exitCode=1}finally{await db.close()}
 

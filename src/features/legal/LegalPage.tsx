@@ -11,7 +11,7 @@ export function LegalPage({ kind }: { kind: LegalKind }) {
       <LegalDocument kind={kind} />
       <nav className="legal-links" aria-label="Outros documentos">
         <a href={`/?pagina=${other}`}>{LEGAL_DOCS[other].title}</a>
-        <a href="/">Voltar ao ScoutHouse</a>
+        <a href="/">Voltar ao Round1</a>
       </nav>
     </main>
   )

@@ -1,0 +1,26 @@
+{
+  "release": "ScoutHouse 2027 RC",
+  "appBuild": 2,
+  "order": [
+    {
+      "path": "supabase/migrations/20261226010000_scouthouse_load.sql",
+      "sha256": "608ec08dc01b91d3910d8ab69224db3c651bb2fe2dd99c42ed16409b0d004d18"
+    },
+    {
+      "path": "supabase/migrations/20261227000000_scout_reference_catalog.sql",
+      "sha256": "b8eeade804c93f40f0e9c94ab85fc5def54517553db749706bc55ad6ea6c19da"
+    },
+    {
+      "path": "supabase/migrations/20261227010000_scout_atomic_close.sql",
+      "sha256": "00ce9f2e8da895e8b1994f3bebc68e5c47b7a5e3f586441874bb9aaca2fa9231"
+    },
+    {
+      "path": "supabase/migrations/20261228000000_scout_observer_sync.sql",
+      "sha256": "1a41faffb88957fded40c6d2af2a8c3cf60bccacbc2284a942d41a3e86a407b8"
+    },
+    {
+      "path": "supabase/migrations/20261228010000_scout_official_sessions_guard.sql",
+      "sha256": "35bf448be6d44762cd59c19a48accf1f0897d50313106dd1ea601b255a334aab"
+    }
+  ]
+}

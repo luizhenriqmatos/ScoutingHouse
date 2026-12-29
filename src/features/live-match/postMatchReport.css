@@ -77,3 +77,35 @@
  html:has(body>.postmatch-overlay[open]),body:has(>.postmatch-overlay[open]){background:#fff!important;color-scheme:light!important;--bg:#fff}
  .postmatch-overlay[open]{color-scheme:light!important}
 }
+
+/* Mobile report follows the selected theme; printing deliberately retains the white A4 document. */
+@media screen and (max-width:760px){
+ .postmatch-overlay{background:var(--bg);color:var(--ink);border-color:var(--line);border-radius:0;height:100dvh;max-height:100dvh}
+ .postmatch-toolbar{background:var(--surface);border-color:var(--line);padding:13px 16px}
+ .postmatch-toolbar small,.postmatch-state{color:var(--muted)}
+ .postmatch-toolbar .icon-button{min-width:44px;min-height:44px}
+ .postmatch-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px 14px}
+ .postmatch-actions .primary-button{grid-column:1/-1;min-height:48px;border-radius:8px}
+ .postmatch-actions button{white-space:normal;border-radius:7px;min-width:0}
+ .postmatch-sheet{font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink);padding:12px;margin:0 2px 8px;border-radius:0}
+ .postmatch-dochead,.postmatch-foot{border-color:var(--line);color:var(--muted)}
+ .postmatch-brand,.postmatch-sheet h1,.postmatch-sheet h2 span{color:var(--ink)}
+ .postmatch-sheet h1{font-family:"Archivo Black",Inter,sans-serif;font-size:26px;letter-spacing:-.045em}
+ .postmatch-score{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:16px 8px}
+ .postmatch-score b{font-size:40px}
+ .postmatch-status{background:var(--green-soft);border-color:var(--green);color:var(--ink);border-radius:5px}
+ .postmatch-warning{background:var(--amber-soft);border-color:var(--amber);color:var(--ink)}
+ .postmatch-note,.postmatch-kpis small,.postmatch-kpis span,.postmatch-individual th small{color:var(--muted)}
+ .postmatch-kpis{gap:0;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+ .postmatch-kpis>div{border:0;border-bottom:1px solid var(--line);border-right:1px solid var(--line);padding:14px 10px;background:var(--surface)}
+ .postmatch-kpis>div:nth-child(even){border-right:0}
+ .postmatch-kpis>div:nth-child(n+3){border-bottom:0}
+ .postmatch-kpis strong{font-size:24px;color:var(--ink)}
+ .postmatch-sheet h2,.postmatch-ranks td b{color:var(--blue)}
+ .postmatch-scroll{background:var(--surface);border:1px solid var(--line);border-radius:9px}
+ .postmatch-sheet table{color:var(--ink)}
+ .postmatch-sheet th,.postmatch-sheet td{border-color:var(--line)}
+ .postmatch-sheet thead,.postmatch-individual tfoot{background:var(--surface-3)}
+ .postmatch-sheet tbody tr:nth-child(even){background:var(--surface-2)}
+ .postmatch-sheet table:not(.postmatch-individual) th,.postmatch-sheet table:not(.postmatch-individual) td{white-space:normal;overflow-wrap:anywhere}
+}

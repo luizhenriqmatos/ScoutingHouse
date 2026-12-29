@@ -157,7 +157,14 @@ export function mergeRemote(local: AppData, remote: RemoteRows, teamId: string):
         spec.set(category, index < 0 ? [...items, entity] : items.map((item, i) => (i === index ? entity : item)))
         fromServer.set(rowKey(spec.table, id), fingerprint(spec.toRow(category, entity)))
       } else if (remoteTime === spec.localTime(items[index])) {
-        fromServer.set(rowKey(spec.table, id), fingerprint(spec.toRow(category, items[index])))
+        // For linked sessions the exact server record, not a possibly edited local
+        // record with the same timestamp, is the only valid acknowledgement.
+        const acknowledged = spec.table === 'scout_sessions' && (r.match_id || id.startsWith('match-'))
+          ? spec.toEntity(r) : items[index]
+        fromServer.set(rowKey(spec.table, id), fingerprint(spec.toRow(category, acknowledged)))
+      } else if (spec.table === 'scout_sessions' && (r.match_id || id.startsWith('match-'))) {
+        // Retain newer local discrepancies for review; do not acknowledge them.
+        fromServer.set(rowKey(spec.table, id), fingerprint(spec.toRow(category, spec.toEntity(r))))
       }
     }
   }
@@ -339,6 +346,19 @@ export async function pushChanges(client: SupabaseClient, teamId: string, data: 
   for (const item of localRows(teamId, data)) {
     const print = fingerprint(item.row)
     if (pushed[item.key] === print) continue
+    if (item.table === 'scout_sessions' && (item.row.match_id || String(item.row.id).startsWith('match-'))) {
+      // Atomic closure already persisted this session. Never upsert a live-game
+      // summary from a client cache, even after a lost response. Read/compare it
+      // first; a discrepancy stays local and raises a visible sync error.
+      const {data: row,error} = await client.from('scout_sessions').select('*')
+        .eq('team_id', teamId).eq('id', String(item.row.id)).maybeSingle()
+      if (error) throw error
+      if (!row || row.deleted_at || fingerprint(sessionRow(teamId, rowSession(row))) !== print) {
+        throw new Error('Sessão de jogo ao vivo divergente do servidor. Preserve o registro local e solicite revisão da comissão.')
+      }
+      next[item.key] = print
+      continue
+    }
     byTable.set(item.table, [...(byTable.get(item.table) ?? []), item.row])
     keysByTable.set(item.table, [...(keysByTable.get(item.table) ?? []), [item.key, print]])
   }

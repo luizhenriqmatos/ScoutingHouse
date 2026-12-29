@@ -4,7 +4,7 @@
  * APP_BUILD sobe a mão quando uma mudança de formato exige que todos os aparelhos atualizem;
  * o servidor guarda o mínimo aceito em app_config.build_minimo. Só protege versões que já têm esta trava.
  */
-export const APP_BUILD = 1
+export const APP_BUILD = 2
 
 export const isOutdated = (minBuild: number | null | undefined, build: number = APP_BUILD) =>
   typeof minBuild === 'number' && Number.isFinite(minBuild) && build < minBuild

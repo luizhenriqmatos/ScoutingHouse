@@ -267,3 +267,8 @@
  .live-demo-form{border-right:0;border-bottom:1px solid #d5d8d0}
  .demo-scale{grid-template-columns:repeat(6,minmax(44px,1fr))}
 }
+
+/* Editorial Round1: keep the three-line headline within the original hero column. */
+.site .hero h1>span{white-space:normal;overflow-wrap:normal}
+.site .site-mark{font-size:13px;letter-spacing:-.06em}
+@media(max-width:380px){.site .hero h1{font-size:clamp(35px,10.2vw,40px)}}

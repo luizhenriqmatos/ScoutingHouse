@@ -567,11 +567,13 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
           </div>
         )}
         <div className="live-bar-meta">
+          <span className="mobile-live-role">{isCommander?"Comandante":readOnly?"Somente leitura":"Observador"}</span>
           {isCommander ? <span className="live-command me"><Crown size={13} /> Você comanda</span> : <span className="live-command"><Crown size={13} /> Comando: {match.commanderName || '—'}</span>}
           {!isCommander && !readOnly && match.status !== 'finished' && <button className="link-button" onClick={takeCommand} type="button">Assumir comando</button>}
           {showPending && <span className="live-pending"><CloudOff size={13} /> {pending > 0 ? `${pending} aguardando envio` : 'sem conexão'}</span>}
           <ThemeToggle />
         </div>
+        {!readOnly&&match.status!=='finished'&&<div className={'mobile-sync-strip '+(storageFull||rejected.length?'has-error':pending||!online?'has-pending':'')} role="status">{storageFull||rejected.length?<AlertTriangle size={15}/>:pending||!online?<CloudOff size={15}/>:<Check size={15}/>}<span>{storageFull?'Armazenamento local indisponível':rejected.length?rejected.length+' registro(s) recusado(s) · confira abaixo':pending?pending+' registro(s) na fila · ainda não confirmados':!online?'Sem conexão · registros locais':writing?'Gravando neste aparelho…':sealed?'Registro pausado para confirmação':'Sem pendências locais'}</span></div>}
       </header>
 
       {closeError && <div role="alert" className="live-alert error"><AlertTriangle size={18}/><div><strong>Encerramento não confirmado</strong><p>{closeError}</p><button className="link-button" onClick={()=>{setCloseError('');void refresh()}} type="button">Atualizar e conferir</button></div></div>}
@@ -690,6 +692,7 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
               </details>
             )}
 
+            {scoutMode==='quick'&&<section className="panel mobile-quick-history" aria-label="Últimos lances"><div className="panel-head"><strong>Linha do tempo</strong><small>{history.length} eventos</small></div>{history.length?<ol>{history.slice(0,6).map(e=><li key={e.id}><time>{minuteLabel(e.period,e.clockSeconds)}</time><div><strong>{actionLabel(e.kind)}</strong><small>{e.athleteId?nameOf(e.athleteId):'Equipe'} · {e.createdBy===user.id?'Você':e.createdByName||'Observador'}</small></div><span className={serverEvents.some(s=>s.id===e.id)?'event-synced':'event-pending'}>{serverEvents.some(s=>s.id===e.id)?'Servidor':'Na fila'}</span></li>)}</ol>:<p className="live-muted">Nenhum lance registrado.</p>}</section>}
             <section className="panel stats-panel order-stats" aria-label="Estatísticas da partida">
               <div className="panel-head"><strong>Estatísticas da partida</strong></div>
               <StatsTable events={events} />

@@ -10,7 +10,7 @@ const USER='11111111-1111-4111-8111-111111111111',TEAM='aaaaaaaa-aaaa-4aaa-8aaa-
 const date=new Date(),now=date.toISOString()
 const iso=(offset=0)=>{const d=new Date(date);d.setDate(d.getDate()+offset);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
 const makeEvent=(id,title,type,offset,time)=>({team_id:TEAM,id,category:'Sub-17',type,title,date:iso(offset),md_tag:type==='Jogo'?'MD':'MD-2',opponent:type==='Jogo'?'Visitante':'',location:'CT Demo',hora_presumida:false,inicio_previsto:iso(offset)+'T'+time+':00-03:00',updated_at:now,deleted_at:null})
-const calendar=[makeEvent('evt','Amistoso de demonstração','Jogo',0,'14:00'),makeEvent('treino','Treino técnico','Treino',1,'15:00'),makeEvent('past','Jogo anterior','Jogo',-1,'15:00')]
+const calendar=[makeEvent('evt','Amistoso de demonstração','Jogo',0,'14:00'),makeEvent('treino','Treino técnico','Treino',1,'15:00'),makeEvent('past','Jogo anterior','Jogo',-1,'15:00'),makeEvent('next','Próximo amistoso','Jogo',2,'16:00'),makeEvent('old','Partida anterior sem scout','Jogo',-2,'16:00')]
 const roster=[['1','Atleta A','GOL'],['8','João Teste','MC'],['9','Atleta C','ATA'],['11','Atleta D','PE'],['2','Atleta E','LD'],['3','Atleta F','ZAG'],['4','Atleta G','ZAG'],['6','Atleta H','LE'],['5','Atleta I','VOL'],['10','Atleta J','MEI'],['7','Atleta K','PD'],['12','Atleta L','']]
 const athletes=roster.map(([number,name,positions],i)=>({team_id:TEAM,id:'a'+i,category:'Sub-17',name,number,positions,age:'16',height:'',weight:'',dominant_foot:'Direita',updated_at:now,deleted_at:null}))
 const sessions=roster.slice(0,11).map(([number,athlete_name],i)=>({team_id:TEAM,id:'s'+i,category:'Sub-17',mode:'game',athlete_id:'a'+i,athlete_name,dominant_foot_snapshot:'Direita',calendar_date:iso(-1),periodization_tag:'MD',event_title:'Jogo anterior',event_id:'past',event_type:'Jogo',match_id:MATCH,minutes_played:90,accurate_passes:i+5,wrong_passes:1,goals:0,created_at:now,updated_at:now,deleted_at:null}))
@@ -53,6 +53,7 @@ try{
  })
  const page=await ctx.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message))
  await page.goto('http://localhost:32291/app')
+ assert.equal(await page.title(),'Round1 | Scout e desempenho')
  await page.getByRole('button',{name:/Clube Demo/}).click({timeout:15000})
  await page.getByRole('button',{name:/Sub-17/}).waitFor()
  const picker=page.locator('.category-picker-2027')
@@ -63,10 +64,20 @@ try{
  const overview=page.getByRole('region',{name:'Centro de operações da categoria'})
  await overview.getByRole('heading',{name:'Hoje na categoria'}).waitFor()
  assert.ok(await overview.getByRole('heading',{name:'Amistoso de demonstração'}).isVisible())
- assert.ok(await overview.getByText('14:00',{exact:true}).isVisible())
+ assert.ok(await overview.locator('.focus-facts').getByText('14:00',{exact:true}).isVisible())
  assert.ok(await overview.getByRole('heading',{name:'Jogo anterior'}).isVisible())
  assert.equal(await overview.locator('.last-value b').textContent(),'11')
  assert.equal(await overview.locator('.week-day').count(),7)
+ const fixtures=overview.getByRole('region',{name:'Outras partidas do calendário'})
+ assert.ok(await fixtures.getByRole('button',{name:/Próximo amistoso/}).isVisible())
+ assert.ok(await fixtures.getByRole('button',{name:/Partida anterior sem scout/}).isVisible())
+ await fixtures.getByRole('button',{name:'Próximas',exact:true}).click()
+ assert.equal(await fixtures.getByRole('button',{name:/Partida anterior sem scout/}).count(),0)
+ await fixtures.getByRole('button',{name:'Todas',exact:true}).click()
+ const matchup=overview.getByLabel('Confronto programado')
+ assert.ok(await matchup.getByText('Clube Demo',{exact:true}).isVisible())
+ assert.ok(await matchup.getByText('Visitante',{exact:true}).isVisible())
+ 
  assert.equal(await overview.getByRole('button',{name:/1 sem posição definida/}).count(),1)
  const nav=page.getByRole('navigation',{name:'Navegação do hub'})
  assert.equal(await nav.getByRole('button').count(),5)
@@ -83,7 +94,8 @@ try{
  await page.getByRole('button',{name:'Mudar para o tema claro'}).click()
  assert.equal(await page.locator('html').getAttribute('data-theme'),'light')
  await page.waitForTimeout(300)
- const themeStyle=await page.locator('.week-day').nth(1).evaluate(e=>({bg:getComputedStyle(e).backgroundColor,fg:getComputedStyle(e).color}));assert.equal(themeStyle.bg,'rgb(250, 250, 250)');assert.equal(themeStyle.fg,'rgb(23, 23, 23)')
+ // The current date is accented; test an ordinary day regardless of weekday.
+ const themeStyle=await page.locator('.week-day:not([aria-current=date])').first().evaluate(e=>({bg:getComputedStyle(e).backgroundColor,fg:getComputedStyle(e).color}));assert.equal(themeStyle.bg,'rgb(250, 250, 250)');assert.equal(themeStyle.fg,'rgb(23, 23, 23)')
  if(process.env.SCOUT_SCREENSHOT_DIR)await page.screenshot({path:join(process.env.SCOUT_SCREENSHOT_DIR,'overview-light.png'),fullPage:true})
  await page.getByRole('button',{name:'Mudar para o tema escuro'}).click()
  await page.waitForTimeout(300)
@@ -99,6 +111,9 @@ try{
  await nav.getByRole('button',{name:'Visão geral'}).click()
  await overview.getByRole('button',{name:'Ver desempenho'}).click()
  await page.locator('.event-bar').getByText('Jogo anterior',{exact:true}).waitFor()
+ await page.getByText('Jogo ao vivo · protegido',{exact:true}).first().waitFor()
+ assert.equal(await page.getByRole('button',{name:/Editar sessão/}).count(),0)
+ assert.equal(await page.getByRole('button',{name:/Excluir sessão/}).count(),0)
  assert.equal(await nav.getByRole('button',{name:'Calendário MD'}).getAttribute('aria-current'),'page')
  await nav.getByRole('button',{name:'Elenco'}).click()
  await page.getByRole('heading',{name:'Elenco da categoria'}).waitFor()
