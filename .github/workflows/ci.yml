@@ -51,6 +51,7 @@ jobs:
       - run: pnpm build
       - run: pnpm test:workspace:browser
       - run: pnpm test:voice:browser
+      - run: pnpm test:live:voice:browser
       - run: pnpm test:site:browser
       - run: pnpm test:load:browser
       - run: pnpm test:live:browser
