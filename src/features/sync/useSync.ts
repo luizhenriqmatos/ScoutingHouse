@@ -127,7 +127,11 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
       await new Promise(resolve=>window.setTimeout(resolve,100))
     }
     if(teamRef.current?.id!==team.id)throw Error('O clube mudou. Abra novamente a coleta.')
-    if(!(await push()))throw Error('Calendário e elenco ainda não foram confirmados pelo servidor. Confira a conexão e Time e Sincronização; tente novamente.')
+    let timer:number|undefined
+    try{
+      const confirmed=await Promise.race([push(),new Promise<boolean>(resolve=>{timer=window.setTimeout(()=>resolve(false),Math.max(1,deadline-Date.now()))})])
+      if(!confirmed)throw Error('Calendário e elenco ainda não foram confirmados pelo servidor. Confira a conexão e Time e Sincronização; tente novamente.')
+    }finally{if(timer!==undefined)window.clearTimeout(timer)}
     if(teamRef.current?.id!==team.id)throw Error('O clube mudou. Abra novamente a coleta.')
   },[team,push])
 

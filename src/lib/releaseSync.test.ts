@@ -27,8 +27,8 @@ test('sessão vinculada é confirmada por leitura, nunca reenviada por upsert',a
 test('sessão vinculada ausente ou divergente não é sobrescrita: falha visível',async()=>{
  for(const remote of [null,{...row,accurate_passes:999},{...row,deleted_at:date}]){
   const m=mock(remote)
-  await assert.rejects(()=>pushChanges(m.client,team,data(),{}),/divergente/)
-  assert.deepEqual(m.writes,[])
+  const result=await pushChanges(m.client,team,data(),{})
+  assert.deepEqual(result.conflicts,[row.id]);assert.deepEqual(m.writes,[])
  }
 })
 test('sessão manual sem vínculo continua sincronizando normalmente',async()=>{

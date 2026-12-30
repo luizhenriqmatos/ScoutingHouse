@@ -110,7 +110,7 @@
 /* Athlete monitoring: retain Round1's light/dark cards and 44px touch targets. */
 .load-public .effort-scale,.load-public .pain-scale{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 .load-public .effort-scale button,.load-public .pain-scale button{color:#172126!important;border:1px solid #738077;min-height:46px;font-weight:750}
-.load-public .effort-scale button[aria-pressed=true],.load-public .pain-scale button[aria-pressed=true]{background:var(--ink-2)!important;color:var(--surface)!important;border-color:var(--ink-2);outline:2px solid var(--ink);outline-offset:2px}
+.load-public .effort-scale button[aria-pressed=true],.load-public .pain-scale button[aria-pressed=true]{background:var(--monitoring-scale)!important;color:#172126!important;border-color:var(--ink-2);outline:2px solid var(--ink);outline-offset:2px}
 .monitoring-answer{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
 .monitoring-answer button{min-height:48px}
 .monitoring-answer button[aria-pressed=true]{border:2px solid var(--ink);background:var(--surface-3);font-weight:750}

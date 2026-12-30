@@ -1,4 +1,4 @@
-import { useEffect,useState } from 'react'
+import { useEffect,useState,type CSSProperties } from 'react'
 import { CheckCircle2,ShieldCheck } from 'lucide-react'
 import { fetchForm,sendForm,type PublicForm } from './loadApi'
 import { effortColors,effortLabels,painRegions,validMonitoring,type PainRegion } from './loadMetrics'
@@ -32,7 +32,7 @@ export function PublicLoadForm({token}:{token:string}){
    <div className="load-form-context"><b>{form.event_type}</b><span>{formatDate(form.event_date)} {form.md_tag&&' · '+form.md_tag}</span></div>
    <h1>Como você se sentiu?</h1><p className="load-note">{form.event_title}</p>
    <fieldset disabled={busy} className="load-fieldset"><legend>1. Esforço percebido (PSE)</legend><p>Considerando toda a sessão, quanto esforço você sentiu?</p>
-    <div className="load-scale effort-scale">{effortColors.map((color,i)=><button type="button" key={i} style={{backgroundColor:color}} className={pse===i?'selected':''} aria-pressed={pse===i} title={effortLabels[i]} onClick={()=>setPse(i)}>{i}</button>)}</div><div className="load-scale-label"><span>0 · Nenhum</span><span>5 · Forte</span><span>10 · Máximo</span></div>
+    <div className="load-scale effort-scale">{effortColors.map((color,i)=><button type="button" key={i} style={{backgroundColor:color,'--monitoring-scale':color} as CSSProperties} className={pse===i?'selected':''} aria-pressed={pse===i} title={effortLabels[i]} onClick={()=>setPse(i)}>{i}</button>)}</div><div className="load-scale-label"><span>0 · Nenhum</span><span>5 · Forte</span><span>10 · Máximo</span></div>
     <p className="load-selected-value" aria-live="polite">{pse===null?'Escolha um número de 0 a 10.':pse+' de 10 · '+effortLabels[pse]}</p>
    </fieldset>
    <fieldset disabled={busy} className="load-fieldset"><legend>2. Sentiu dor ou desconforto?</legend><div className="monitoring-answer">
@@ -41,7 +41,7 @@ export function PublicLoadForm({token}:{token:string}){
    </div></fieldset>
    {pain===true&&<><fieldset disabled={busy} className="load-fieldset"><legend>Em qual região? (marque todas que se aplicam)</legend><div className="monitoring-regions">{painRegions.map(([id,label])=><label key={id}><input type="checkbox" checked={regions.includes(id)} onChange={e=>setRegions(old=>e.target.checked?[...old,id]:old.filter(r=>r!==id))}/>{label}</label>)}</div></fieldset>
    <fieldset disabled={busy} className="load-fieldset"><legend>Intensidade da dor ou desconforto</legend><p>1 = muito leve; 10 = máxima. Se não sentiu dor, selecione “Não” acima.</p>
-    <div className="load-scale pain-scale">{effortColors.slice(1).map((color,index)=>{const i=index+1;return <button type="button" key={i} style={{backgroundColor:color}} aria-pressed={intensity===i} className={intensity===i?'selected':''} aria-label={'Dor '+i} onClick={()=>setIntensity(i)}>{i}</button>})}</div><p className="load-selected-value" aria-live="polite">{intensity===null?'Selecione a intensidade.':'Intensidade: '+intensity+' de 10'}</p>
+    <div className="load-scale pain-scale">{effortColors.slice(1).map((color,index)=>{const i=index+1;return <button type="button" key={i} style={{backgroundColor:color,'--monitoring-scale':color} as CSSProperties} aria-pressed={intensity===i} className={intensity===i?'selected':''} aria-label={'Dor '+i} onClick={()=>setIntensity(i)}>{i}</button>})}</div><p className="load-selected-value" aria-live="polite">{intensity===null?'Selecione a intensidade.':'Intensidade: '+intensity+' de 10'}</p>
    </fieldset></>}
    <label className="load-label">Observações (opcional)<textarea value={notes} onChange={e=>setNotes(e.target.value)} maxLength={500} rows={2} placeholder="Se necessário, informe um detalhe para a comissão." disabled={busy}/></label>
    <p className="load-note">Os minutos serão informados pela comissão. Não inclua informações médicas desnecessárias. Este formulário é de acompanhamento, não de diagnóstico.</p>
