@@ -19,6 +19,8 @@ import { downloadBlob } from '../../lib/download'
 import { slotPosition } from '../../lib/formation'
 import { LineupBoard, type LineupPick } from './LineupBoard'
 import { QuickScout } from './QuickScout'
+import { LiveVoice } from '../voice/LiveVoice'
+import { sameVoiceScope,type VoiceCapture,type VoiceStamp } from '../voice/liveVoiceModel'
 import { PostMatchReport } from './PostMatchReport'
 import { REMEASURE_MS, applySample, type OffsetSample } from '../../lib/clock'
 
@@ -301,20 +303,36 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
     return { period: match.period, clockSeconds: seconds }
   }
 
-  function eventOp(kind:EventKind,athleteId:string|null,at=stamp()){
+  function eventOp(kind:EventKind,athleteId:string|null,at=stamp(),identity?:{eventId:string;createdAt:string}){
     if(!match)return null
-    return makeEvent({matchId:match.id,teamId,userId:user.id,userName:user.name,kind,athleteId,period:at.period,clockSeconds:at.clockSeconds,createdAt:serverIso(),sessionId:mySessionId})
+    return makeEvent({matchId:match.id,teamId,userId:user.id,userName:user.name,kind,athleteId,period:at.period,clockSeconds:at.clockSeconds,createdAt:identity?.createdAt??serverIso(),sessionId:mySessionId,eventId:identity?.eventId})
   }
-  async function tap(kind:PlayerAction|TeamAction,athleteId:string|null){
-    if(!canRecord)return
-    if(isPlayerAction(kind)){const player=onField.find(p=>p.athleteId===athleteId);if(!player||(sector!=='ALL'&&player.sector!==sector)||lockedBy(player)){setToast('Atleta indisponível para registro neste setor.');return}}
-    else if(!isCommander||athleteId!==null)return
-    const event=eventOp(kind,athleteId)
-    if(!event||!await persist([event.op]))return
+  async function tap(kind:PlayerAction|TeamAction,athleteId:string|null,voiceCapture?:VoiceCapture):Promise<boolean>{
+    if(!canRecord)return false
+    if(voiceCapture&&(!sameVoiceScope(voiceCapture.stamp,currentVoiceStamp())||!athleteId||!voiceCapture.eligibleIds.includes(athleteId)))return false
+    if(isPlayerAction(kind)){const player=onField.find(p=>p.athleteId===athleteId);if(!player||(sector!=='ALL'&&player.sector!==sector)||lockedBy(player)){setToast('Atleta indisponível para registro neste setor.');return false}}
+    else if(!isCommander||athleteId!==null)return false
+    const event=eventOp(kind,athleteId,voiceCapture?.stamp??stamp(),voiceCapture)
+    if(!event||!await persist([event.op]))return false
     setLocalEvents(list=>[...list,event.event])
     const key=`${athleteId??'team'}:${kind}`;setFlash(key)
     window.setTimeout(()=>setFlash(f=>f===key?'':f),260)
     try{navigator.vibrate?.(12)}catch{/* sem vibração */}
+    return true
+  }
+
+
+  // Voice commands are drafts scoped to the exact game, observer session, period and sector.
+  // The manual and voice paths share the same durable queue; no new API or audio transfer.
+  const voiceAllowed = !readOnly && (import.meta.env.DEV || import.meta.env.VITE_VOICE_PREVIEW === 'true' || import.meta.env.VITE_VOICE_BETA === 'true')
+  const voiceEligible=visible.filter(p=>!lockedBy(p)).map(p=>p.athleteId)
+  function currentVoiceStamp():VoiceStamp|null{
+    if(!match||!mySessionId||!['first','second'].includes(match.phase)||match.status==='finished')return null
+    return {matchId:match.id,sessionId:mySessionId,sector,period:match.period,clockSeconds:Math.floor(clockSeconds(match,Date.now()+offset))}
+  }
+  function captureVoice():VoiceCapture|null{
+    const at=currentVoiceStamp()
+    return at&&canRecord?{stamp:at,eventId:newEventId(),createdAt:serverIso(),roster:players.map(p=>({athleteId:p.athleteId,athleteName:p.athleteName,number:p.number})),eligibleIds:[...voiceEligible]}:null
   }
 
   /** Only undo the event actually displayed; never silently undo another observer's action. */
@@ -665,6 +683,8 @@ export function LiveMatch({ teamId, clubName, category, event, athletes, user, r
                 </button>
               ))}
             </div>
+
+            {voiceAllowed&&match.status!=='finished'&&players.length>0&&<LiveVoice key={match.id} capture={captureVoice} current={currentVoiceStamp()} eligible={voiceEligible} canRecord={canRecord} onConfirm={(action,athleteId,at)=>tap(action,athleteId,at)}/>}
 
             {players.length === 0 ? (
               <div className="live-empty">{isCommander ? <><p>Relação ainda não montada. Você pode montar agora ou depois; ela só é exigida para iniciar o cronômetro.</p><button className="primary-button" onClick={() => setView('lineup')} type="button"><Users size={16} /> Montar relação</button></> : <p>Aguardando o comando montar a relação. A tela atualiza sozinha.</p>}</div>

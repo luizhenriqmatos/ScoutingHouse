@@ -17,7 +17,8 @@
     "test:preflight": "node tests/preflight_sql.mjs",
     "test:offline:browser": "node tests/durable_queue_browser.mjs",
     "test:workspace:browser": "node tests/workspace_browser.mjs",
-    "test:voice:browser": "node tests/voice_browser.mjs"
+    "test:voice:browser": "node tests/voice_browser.mjs",
+    "test:live:voice:browser": "node tests/live_voice_browser.mjs"
   },
   "dependencies": {
     "@huggingface/transformers": "3.8.1",
