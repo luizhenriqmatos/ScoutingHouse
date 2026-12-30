@@ -106,3 +106,28 @@
  .load-section .section-heading h2{font-family:"Archivo Black",Inter,sans-serif;font-size:24px;letter-spacing:-.045em}
  .load-toolbar .secondary-button,.load-actions .secondary-button,.load-actions .primary-button{min-height:44px;border-radius:8px}
 }
+
+/* Athlete monitoring: retain Round1's light/dark cards and 44px touch targets. */
+.load-public .effort-scale,.load-public .pain-scale{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.load-public .effort-scale button,.load-public .pain-scale button{color:#172126!important;border:1px solid #738077;min-height:46px;font-weight:750}
+.load-public .effort-scale button[aria-pressed=true],.load-public .pain-scale button[aria-pressed=true]{background:var(--monitoring-scale)!important;color:#172126!important;border-color:var(--ink-2);outline:2px solid var(--ink);outline-offset:2px}
+.monitoring-answer{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0}
+.monitoring-answer button{min-height:48px}
+.monitoring-answer button[aria-pressed=true]{border:2px solid var(--ink);background:var(--surface-3);font-weight:750}
+.monitoring-regions{display:grid;gap:4px}
+.monitoring-regions label{display:flex;gap:10px;align-items:center;min-height:44px;padding:5px 0;cursor:pointer}
+.monitoring-regions input{width:20px;height:20px;accent-color:var(--blue)}
+.load-public .load-label textarea{resize:vertical;width:100%;padding:10px;min-height:60px;background:var(--surface-2);color:var(--ink);border:1px solid var(--line);border-radius:8px;font:inherit}
+.load-minutes{display:flex;gap:5px;align-items:center;flex-wrap:wrap}
+.load-minutes input{width:65px;min-height:44px;padding:5px;color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:7px;font:inherit}
+.load-minutes button{min-height:44px;padding-inline:7px}
+.load-status.partial{border:1px solid var(--line);color:var(--ink);background:var(--surface-3);white-space:normal}
+.monitoring-dialog{max-height:88vh;overflow-y:auto;max-width:580px;overscroll-behavior:contain}
+.monitoring-facts{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:12px 0}
+.monitoring-facts div{border:1px solid var(--line);padding:10px;border-radius:8px}
+.monitoring-facts dt{font-size:12px;color:var(--muted)}.monitoring-facts dd{margin:5px 0 0;overflow-wrap:anywhere}
+.monitoring-report-regions{display:grid;gap:4px}.monitoring-report-regions div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
+.monitoring-notes{white-space:pre-wrap;overflow-wrap:anywhere}
+@media print{.hub-load .load-table .load-print-only{display:inline;margin:0}.hub-load:has(.monitoring-dialog) .load-section>:not(.monitoring-backdrop){display:none!important}.hub-load:has(.monitoring-dialog) .monitoring-backdrop{display:block!important;position:static!important;background:white!important}.hub-load .monitoring-dialog{position:static!important;max-height:none!important;max-width:none!important;overflow:visible!important;background:white!important;color:#151d2b!important;padding:10px!important;border:0!important;box-shadow:none!important}.hub-load .monitoring-dialog *{color:#151d2b!important}.hub-load .monitoring-dialog .modal-actions{display:none!important}}
+
+.monitoring-answer button:last-child{grid-column:1/-1}

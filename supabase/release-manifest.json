@@ -1,5 +1,5 @@
 {
-  "release": "ScoutHouse 2027 RC",
+  "release": "Round1 athlete monitoring RC",
   "appBuild": 2,
   "order": [
     {
@@ -21,6 +21,10 @@
     {
       "path": "supabase/migrations/20261228010000_scout_official_sessions_guard.sql",
       "sha256": "35bf448be6d44762cd59c19a48accf1f0897d50313106dd1ea601b255a334aab"
+    },
+    {
+      "path": "supabase/migrations/20261230090000_round1_athlete_monitoring.sql",
+      "sha256": "e19746be9bb7a264384dc2ae69d5847c4bb02797f94315c3320dd330a616f097"
     }
   ]
 }
