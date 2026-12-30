@@ -286,9 +286,9 @@ export async function claimSector(matchId: string, scope: Sector | 'ALL', userNa
 }
 
 
-export function makeEvent(input: { matchId: string; teamId: string; userId: string; userName: string; kind: EventKind; athleteId: string | null; period: Period; clockSeconds: number; createdAt: string; sessionId?: string | null }) {
+export function makeEvent(input: { matchId: string; teamId: string; userId: string; userName: string; kind: EventKind; athleteId: string | null; period: Period; clockSeconds: number; createdAt: string; sessionId?: string | null; eventId?:string }) {
   const row = {
-    id: newEventId(), match_id: input.matchId, team_id: input.teamId, kind: input.kind, athlete_id: input.athleteId,
+    id: input.eventId??newEventId(), match_id: input.matchId, team_id: input.teamId, kind: input.kind, athlete_id: input.athleteId,
     period: input.period, clock_seconds: Math.max(0, Math.floor(input.clockSeconds)), created_by: input.userId,
     created_by_name: input.userName, created_at: input.createdAt,
     ...(input.sessionId ? { sessao_registro_id: input.sessionId } : {}),
