@@ -165,7 +165,7 @@ function MonitoringDialog({entry,session,data,category,clubName,onClose}:{entry:
  return <div className="modal-backdrop monitoring-backdrop" role="presentation"><article className="report-modal monitoring-dialog" role="dialog" aria-modal="true" aria-label="Relatório de monitoramento do atleta">
   <h3>Relatório de Monitoramento do Atleta</h3><p>Percepção de esforço e dor · {clubName}</p>
   <dl className="monitoring-facts"><div><dt>Atleta</dt><dd>{entry.athlete_name}</dd></div><div><dt>Categoria</dt><dd>{category}</dd></div><div><dt>Data</dt><dd>{formatDate(session.event_date)}</dd></div><div><dt>Sessão</dt><dd>{session.event_type} · {session.event_title}</dd></div><div><dt>PSE</dt><dd>{entry.pse??'Não informado'} / 10</dd></div><div><dt>Minutos · UA</dt><dd>{entry.minutes??'Pendente'} · {entry.load_ua??'Pendente'}</dd></div></dl>
-  {!data?<p>Informação sobre dor não coletada para esta resposta (registro anterior ou manual).</p>:<>
+  {!data?<p>Informação de dor não informada para esta resposta (registro anterior, manual ou opção de não informar).</p>:<>
    <h4>Dor ou desconforto: {data.reported?'Sim':'Não'} · Intensidade {data.intensity}/10</h4>
    <div className="monitoring-report-regions">{painRegions.map(([id,label])=><div key={id}><span>{label}</span><b>{data.regions.includes(id)?'Sim':'Não'}</b></div>)}</div>
    <h4>Observações</h4><p className="monitoring-notes">{data.notes||'Nenhuma observação informada.'}</p>

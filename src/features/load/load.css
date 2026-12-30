@@ -129,3 +129,5 @@
 .monitoring-report-regions{display:grid;gap:4px}.monitoring-report-regions div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line)}
 .monitoring-notes{white-space:pre-wrap;overflow-wrap:anywhere}
 @media print{.hub-load .load-table .load-print-only{display:inline;margin:0}.hub-load:has(.monitoring-dialog) .load-section>:not(.monitoring-backdrop){display:none!important}.hub-load:has(.monitoring-dialog) .monitoring-backdrop{display:block!important;position:static!important;background:white!important}.hub-load .monitoring-dialog{position:static!important;max-height:none!important;max-width:none!important;overflow:visible!important;background:white!important;color:#151d2b!important;padding:10px!important;border:0!important;box-shadow:none!important}.hub-load .monitoring-dialog *{color:#151d2b!important}.hub-load .monitoring-dialog .modal-actions{display:none!important}}
+
+.monitoring-answer button:last-child{grid-column:1/-1}
