@@ -20,6 +20,8 @@ test('monitoramento exige escolha explícita, região válida, intensidade e not
  assert.equal(validMonitoring(0,false,[],0,''),true)
  assert.equal(validMonitoring(7,true,['joelho','panturrilha'],4,'Relato'),true)
  assert.equal(validMonitoring(7,null,[],null,''),false)
+ assert.equal(validMonitoring(7,null,[],null,'',true),true)
+ assert.equal(validMonitoring(7,null,[],null,'nota',true),false)
  assert.equal(validMonitoring(7,true,['joelho','joelho'],3,''),false)
  assert.equal(validMonitoring(7,true,[],3,''),false)
  assert.equal(validMonitoring(7,false,[],3,''),false)

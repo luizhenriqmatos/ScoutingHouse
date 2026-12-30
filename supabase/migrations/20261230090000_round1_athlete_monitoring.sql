@@ -78,7 +78,12 @@ revoke all on function private.submit_training_load_monitoring(text,integer,bool
 create function public.submit_training_load_form_v2(p_token text,p_pse integer,p_reported boolean,p_regions text[],p_intensity integer,p_notes text) returns boolean
 language plpgsql security definer set search_path='' as $$
 begin
- if p_reported is null then return false; end if;
+ if p_reported is null then
+  -- Athlete may explicitly decline the optional pain questions.
+  -- Never accept hidden pain details or free text alongside a declined answer.
+  if coalesce(cardinality(p_regions),0)<>0 or p_intensity is not null or coalesce(p_notes,'')<>'' then return false; end if;
+  return private.submit_training_load_monitoring(p_token,p_pse,null,null,null,null);
+ end if;
  return private.submit_training_load_monitoring(p_token,p_pse,p_reported,p_regions,p_intensity,p_notes);
 end $$;
 -- Compatibility: cached old UI cannot set athlete minutes; its PSE remains usable and pain is unreported.

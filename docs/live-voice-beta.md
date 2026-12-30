@@ -12,3 +12,11 @@ O áudio curto é processado localmente, em memória, e descartado; não é envi
 O recurso usa a habilitação de voz existente `VITE_VOICE_PREVIEW`/ `VITE_VOICE_BETA`. Não há migração de banco de dados. Rollback: restaurar o deploy anterior a este commit, preservando os eventos já armazenados e a fila existente.
 
 Validação: parser e contexto em `src/features/voice/liveVoiceModel.test.ts`; teste pelo calendário/jogo `pnpm test:live:voice:browser` usa captura/decodificação Chromium com microfone virtual, reconhecimento determinístico, dados fictícios e mock do backend. Ele cobre revisão, toque duplicado, atleta desconhecido, bloqueio de setor, cancelamento/falha, fila offline, resposta perdida/reenvio e tamanhos 320/390/768/1280, claro/escuro. O teste não mede a acurácia real do modelo no estádio, consumo de bateria nem homologação de iPhone.
+
+
+Ensaio adicional em Chromium com microfone virtual e Whisper ONNX q8 real (revisão `36050c46d777d46dc4b5f43f6d90574fc38f8732`, modelo de ~242 MB disponibilizado localmente para o teste), usando somente voz sintética PT-BR:
+- “Camisa oito, passe certo” saiu “Amis-Oito, passe certo!”. A seleção do atleta permaneceu vazia e o lance não foi gravado.
+- “Passe certo, Léo Jardim” com 1,1 s de silêncio inicial saiu “Passe certo, Leo Jardim!” em dois trechos consecutivos. Ambos preencheram atleta e ação corretos; permaneciam rascunhos e foram descartados. O mesmo worker pré-aquecido foi reutilizado, sem novo download do modelo.
+- Foram zero eventos oficiais nesses ensaios reais de reconhecimento; os testes separados de confirmação usam o backend de fixture.
+
+Este é um teste controlado de funcionamento e falha segura, não uma estimativa de acurácia em campo. Aguarde a indicação **Gravando** antes de falar; confirme sempre os dados exibidos.

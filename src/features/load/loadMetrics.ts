@@ -65,10 +65,11 @@ export const painRegions = [
  ['coxa_posterior','Posterior da coxa (isquiotibiais)'],['joelho','Joelho'],['panturrilha','Panturrilha'],['tornozelo','Tornozelo'],['pe','Pé'],
 ] as const
 export type PainRegion=typeof painRegions[number][0]
-export type PainReport={reported:boolean;regions:PainRegion[];intensity:number;notes:string}
-export type MonitoringReport=PainReport&{responded_at:string}
-export function validMonitoring(pse:number|null,pain:boolean|null,regions:PainRegion[],intensity:number|null,notes:string){
- if(pse===null||!Number.isInteger(pse)||pse<0||pse>10||pain===null||notes.length>500)return false
+export type PainReport={reported:boolean|null;regions:PainRegion[];intensity:number|null;notes:string}
+export type MonitoringReport=Omit<PainReport,'reported'|'intensity'>&{reported:boolean;intensity:number;responded_at:string}
+export function validMonitoring(pse:number|null,pain:boolean|null,regions:PainRegion[],intensity:number|null,notes:string,declined=false){
+ if(pse===null||!Number.isInteger(pse)||pse<0||pse>10||notes.length>500)return false
+ if(pain===null)return declined&&regions.length===0&&intensity===null&&notes===''
  if(regions.some(r=>!painRegions.some(([id])=>r===id))||new Set(regions).size!==regions.length)return false
  return pain?regions.length>0&&intensity!==null&&Number.isInteger(intensity)&&intensity>=1&&intensity<=10:regions.length===0&&intensity===0
 }
