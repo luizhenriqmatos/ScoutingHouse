@@ -132,7 +132,7 @@ export function localRows(teamId: string, data: AppData) {
  * Junta o que veio do servidor com o que está no aparelho.
  * Retorna os dados mesclados e as chaves cujo valor final veio do servidor (já estão lá, não precisam subir).
  */
-export function mergeRemote(local: AppData, remote: RemoteRows, teamId: string): { data: AppData; fromServer: Map<string, string> } {
+export function mergeRemote(local: AppData, remote: RemoteRows, teamId: string, lastPushed: Record<string,string> = {}): { data: AppData; fromServer: Map<string, string> } {
   const data: AppData = { ...local, categories: { ...local.categories }, tombstones: [...local.tombstones] }
   const fromServer = new Map<string, string>()
   const pendingDelete = new Set(local.tombstones.map((t) => `${t.kind}:${t.id}`))
@@ -148,6 +148,26 @@ export function mergeRemote(local: AppData, remote: RemoteRows, teamId: string):
       const items = spec.list(category)
       const index = items.findIndex((item) => item.id === id)
       const remoteTime = time(r.updated_at)
+      const linked = spec.table === 'scout_sessions' && (r.match_id || id.startsWith('match-'))
+      if (linked && index >= 0) {
+        const key = rowKey(spec.table,id)
+        const ownRow=spec.toRow(category,items[index]),serverRow=spec.toRow(category,spec.toEntity(r))
+        const own = fingerprint(ownRow)
+        const server = fingerprint(serverRow)
+        // Older reload code discarded matchId/minutesPlayed on cached sessions.
+        // Recover only fields absent from the cache, and only when all remaining
+        // fields (including every official count and timestamp) match exactly.
+        const hydrated={...ownRow,match_id:ownRow.match_id??serverRow.match_id,minutes_played:ownRow.minutes_played??serverRow.minutes_played}
+        if(!r.deleted_at&&own!==server&&fingerprint(hydrated)===server){
+          spec.set(category,items.map((item,i)=>i===index?spec.toEntity(r):item));fromServer.set(key,server);continue
+        }
+        // A dirty linked session remains on this device for review, even if the
+        // server timestamp is newer. Never use the cache to overwrite the server.
+        if ((r.deleted_at || own !== server) && lastPushed[key] !== own) {
+          fromServer.set(key,r.deleted_at?'deleted:'+String(r.deleted_at):server)
+          continue
+        }
+      }
       if (r.deleted_at) {
         if (index >= 0 && spec.localTime(items[index]) <= time(r.deleted_at)) spec.set(category, items.filter((item) => item.id !== id))
         continue
@@ -343,6 +363,7 @@ export async function pushChanges(client: SupabaseClient, teamId: string, data: 
   const next = { ...pushed }
   const byTable = new Map<string, Row[]>()
   const keysByTable = new Map<string, Array<[string, string]>>()
+  const conflicts: string[] = []
   for (const item of localRows(teamId, data)) {
     const print = fingerprint(item.row)
     if (pushed[item.key] === print) continue
@@ -354,7 +375,8 @@ export async function pushChanges(client: SupabaseClient, teamId: string, data: 
         .eq('team_id', teamId).eq('id', String(item.row.id)).maybeSingle()
       if (error) throw error
       if (!row || row.deleted_at || fingerprint(sessionRow(teamId, rowSession(row))) !== print) {
-        throw new Error('Sessão de jogo ao vivo divergente do servidor. Preserve o registro local e solicite revisão da comissão.')
+        conflicts.push(String(item.row.id))
+        continue
       }
       next[item.key] = print
       continue
@@ -374,12 +396,13 @@ export async function pushChanges(client: SupabaseClient, teamId: string, data: 
   const tableOf = { athlete: 'athletes', event: 'calendar_events', session: 'scout_sessions', evaluation: 'athlete_evaluations' } as const
   const applied: string[] = []
   for (const t of data.tombstones) {
+    if(t.kind==='session'&&t.id.startsWith('match-')){conflicts.push(t.id);continue}
     const { error } = await client.from(tableOf[t.kind]).update({ deleted_at: t.deletedAt, updated_at: t.deletedAt }).eq('team_id', teamId).eq('id', t.id)
     if (error) throw error
     applied.push(`${t.kind}:${t.id}`)
     delete next[rowKey(tableOf[t.kind], t.id)]
   }
-  return { pushed: next, appliedTombstones: applied, sent: [...byTable.values()].reduce((n, rows) => n + rows.length, 0) }
+  return { pushed: next, appliedTombstones: applied, conflicts: [...new Set(conflicts)], sent: [...byTable.values()].reduce((n, rows) => n + rows.length, 0) }
 }
 
 export async function pushTeamName(client: SupabaseClient, teamId: string, name: string) {

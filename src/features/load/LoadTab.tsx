@@ -3,19 +3,19 @@ import { Activity,CalendarDays,Check,ChevronLeft,ChevronRight,ClipboardCopy,Down
 import type { Athlete,CalendarEvent,CategoryId } from '../../types'
 import { addDays,formatDate,formatDayMonth,fromIsoDate,todayIso,toIsoDate,weekStart } from '../../shared/lib/dates'
 import { downloadBlob } from '../../lib/download'
-import { athleteWeek,dailySummary,exportLoadCsv,loadUA,summarize,validLoad,type LoadEntry,type LoadSession,type LoadStatus } from './loadMetrics'
-import { closeLoad,correctLoad,issueLink,loadAudit,loadWeek,openLoad } from './loadApi'
+import { athleteWeek,dailySummary,exportLoadCsv,loadUA,summarize,validLoad,painRegions,type MonitoringReport,type LoadEntry,type LoadSession,type LoadStatus } from './loadMetrics'
+import { closeLoad,correctLoad,issueLink,loadAudit,loadWeek,openLoad,readMonitoring,setLoadMinutes } from './loadApi'
 import './load.css'
 
-type Props={teamId:string|null; clubName:string; category:CategoryId; athletes:Athlete[]; events:CalendarEvent[]; initialEvent:CalendarEvent|null; readOnly:boolean}
+type Props={teamId:string|null; clubName:string; category:CategoryId; athletes:Athlete[]; events:CalendarEvent[]; initialEvent:CalendarEvent|null; readOnly:boolean; syncForLoad:()=>Promise<void>}
 const fmt=(n:number|null)=>n===null?'—':new Intl.NumberFormat('pt-BR',{maximumFractionDigits:1}).format(n)
-const statusText={pending:'Pendente',received:'Recebido',absent:'Ausente'}
+const statusText={pending:'Pendente',partial:'Aguardando minutos',received:'Recebido',absent:'Ausente'}
 const weekdays=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom']
 type ActionLink={name:string;url:string}
 type Audit=Awaited<ReturnType<typeof loadAudit>>
 function weekOf(iso:string){return toIsoDate(weekStart(fromIsoDate(iso)))}
 function buildLink(token:string){const url=new URL('/app',window.location.origin);url.hash='pse='+token;return url.toString()}
-export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,readOnly}:Props){
+export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,readOnly,syncForLoad}:Props){
   const [week,setWeek]=useState(()=>weekOf(initialEvent?.date??todayIso()))
   const [selected,setSelected]=useState(initialEvent?.id??'')
   const [snapshot,setSnapshot]=useState<{week:string;sessions:LoadSession[];entries:LoadEntry[]}|null>(null)
@@ -27,6 +27,7 @@ export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,r
   const [link,setLink]=useState<ActionLink|null>(null)
   const [correction,setCorrection]=useState<LoadEntry|null>(null)
   const [audit,setAudit]=useState<Audit|null>(null)
+  const [monitoring,setMonitoring]=useState<{entry:LoadEntry;session:LoadSession;data:MonitoringReport|null}|null>(null)
   const [roster,setRoster]=useState<string[]>(()=>athletes.map(a=>a.id))
   const [individual,setIndividual]=useState('')
   const [rowFilter,setRowFilter]=useState<'all'|LoadStatus>('all')
@@ -34,11 +35,21 @@ export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,r
   const end=dates[6]
   useEffect(()=>{
     let cancelled=false
-    setLoading(true);setError('');setLink(null);setCorrection(null);setAudit(null)
+    setLoading(true);setError('');setLink(null);setCorrection(null);setAudit(null);setMonitoring(null)
     if(!teamId){setLoading(false);return}
-    loadWeek(teamId,category,week,end).then(data=>{if(!cancelled)setSnapshot({week,...data})}).catch(err=>{if(!cancelled){setSnapshot(null);setError(err instanceof Error?err.message:'Falha ao carregar cargas.')}}).finally(()=>{if(!cancelled)setLoading(false)})
+    loadWeek(teamId,category,week,end).then(data=>{if(!cancelled)setSnapshot({week,...data})}).catch(err=>{if(!cancelled){setError(err instanceof Error?err.message:'Falha ao carregar cargas.')}}).finally(()=>{if(!cancelled)setLoading(false)})
     return()=>{cancelled=true}
   },[teamId,category,week,end,revision])
+  useEffect(()=>{
+    if(!teamId||busy||link||correction||monitoring||audit)return
+    let active=true,refreshing=false
+    const refresh=async()=>{if(!active||refreshing||document.visibilityState!=='visible'||!navigator.onLine)return;refreshing=true;try{
+      const next=await loadWeek(teamId,category,week,end)
+      if(active)setSnapshot({week,...next})
+    }catch{/* A poll failure never replaces the last confirmed snapshot. Manual refresh reports errors. */}finally{refreshing=false}}
+    const interval=window.setInterval(()=>void refresh(),15000)
+    return()=>{active=false;window.clearInterval(interval)}
+  },[teamId,category,week,end,busy,link,correction,monitoring,audit,revision])
   const currentSnapshot=snapshot?.week===week?snapshot:null
   const sessions=currentSnapshot?.sessions??[],entries=currentSnapshot?.entries??[]
   const options=useMemo(()=>{
@@ -48,7 +59,7 @@ export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,r
     return [...byId.values()].sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title))
   },[events,sessions,week,end])
   useEffect(()=>{if(!options.some(o=>o.id===selected))setSelected(options[0]?.id??'')},[options,selected])
-  useEffect(()=>{setRoster(athletes.map(a=>a.id));setCorrection(null);setLink(null);setAudit(null);setRowFilter('all')},[selected,athletes.map(a=>a.id).join('|')])
+  useEffect(()=>{setRoster(athletes.map(a=>a.id));setCorrection(null);setLink(null);setAudit(null);setMonitoring(null);setRowFilter('all')},[selected,athletes.map(a=>a.id).join('|')])
   const selectedSession=sessions.find(s=>s.event_id===selected)
   const rows=entries.filter(e=>e.session_id===selectedSession?.id).sort((a,b)=>a.athlete_name.localeCompare(b.athlete_name,'pt-BR'))
   const summary=summarize(rows), weekly=dates.map(d=>dailySummary(sessions,entries,d))
@@ -104,16 +115,17 @@ export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,r
         <div className="load-card-head"><div><h3>{selectedSession?'Relatório da sessão':'Abrir coleta'}</h3><small>Selecione um evento do calendário nesta semana.</small></div><CalendarDays size={22}/></div>
         <label className="load-label load-no-print">Compromisso<select value={selected} onChange={e=>setSelected(e.target.value)} disabled={busy} aria-label="Compromisso de carga"><option value="">Selecionar compromisso</option>{options.map(e=><option key={e.id} value={e.id}>{formatDayMonth(e.date)} · {e.tag||'—'} · {e.title}</option>)}</select></label>
         {selectedEvent&&<p className="load-note">{formatDate(selectedEvent.date)} · {selectedEvent.tag||'Sem etiqueta'} · {selectedEvent.title}</p>}
+        {selectedEvent&&selectedEvent.date>todayIso()&&<p className="load-note">Compromisso futuro: é possível preparar a coleta e os links antecipadamente. Registre respostas reais após a sessão.</p>}
         {!selected&&!options.length&&<p>Nenhum compromisso nesta semana. Adicione um jogo ou treino no calendário.</p>}
-        {selected&&!selectedSession&&!readOnly&&<div className="load-no-print"><p>Selecione os participantes previstos. A coleta fixa a lista e data do compromisso para preservar o histórico.</p><div className="load-roster"><button className="secondary-button" onClick={()=>setRoster(athletes.map(a=>a.id))} disabled={busy}>Selecionar todos</button><button className="secondary-button" onClick={()=>setRoster([])} disabled={busy}>Limpar</button></div><div className="load-roster-list">{athletes.map(a=><label key={a.id}><input type="checkbox" checked={roster.includes(a.id)} onChange={e=>setRoster(old=>e.target.checked?[...old,a.id]:old.filter(id=>id!==a.id))} disabled={busy}/>{a.name}</label>)}</div><button className="primary-button" disabled={busy||!roster.length} onClick={()=>void run(async()=>{await openLoad(teamId,selected,roster);setNotice('Coleta aberta. Gere links individuais abaixo.')})}><Check size={16}/> Abrir coleta ({roster.length})</button></div>}
+        {selected&&!selectedSession&&!readOnly&&<div className="load-no-print"><p>Selecione os participantes previstos. A coleta fixa a lista e data do compromisso para preservar o histórico.</p><div className="load-roster"><button className="secondary-button" onClick={()=>setRoster(athletes.map(a=>a.id))} disabled={busy}>Selecionar todos</button><button className="secondary-button" onClick={()=>setRoster([])} disabled={busy}>Limpar</button></div><div className="load-roster-list">{athletes.map(a=><label key={a.id}><input type="checkbox" checked={roster.includes(a.id)} onChange={e=>setRoster(old=>e.target.checked?[...old,a.id]:old.filter(id=>id!==a.id))} disabled={busy}/>{a.name}</label>)}</div><button className="primary-button" disabled={busy||!roster.length} onClick={()=>void run(async()=>{await syncForLoad();await openLoad(teamId,selected,roster);setNotice('Coleta aberta. Gere links individuais abaixo.')})}><Check size={16}/> Abrir coleta ({roster.length})</button></div>}
         {selected&&!selectedSession&&readOnly&&<p>Nenhuma coleta aberta. Somente a comissão autorizada pode abrir uma.</p>}
         {selectedSession&&<>
           <div className="load-session-facts"><span>Maior carga observada <b>{fmt(summary.max)}{summary.max!==null?' UA':''}</b></span><span>{summary.responses}/{summary.expected} respostas válidas</span></div>
-          <p className="load-note">{summary.pending} pendentes · {summary.absent} ausentes · {selectedSession.closed_at?'Coleta encerrada':'Coleta aberta'}. Média somente das respostas válidas.</p>
-          <div className="load-row-filters load-no-print" aria-label="Filtrar atletas">{([['all','Todos',rows.length],['pending','Pendentes',summary.pending],['received','Recebidos',summary.responses],['absent','Ausentes',summary.absent]] as const).map(([key,label,count])=><button type="button" aria-pressed={rowFilter===key} key={key} onClick={()=>setRowFilter(key)}>{label} <b>{count}</b></button>)}</div>
-          <div className="load-table-scroll"><table className="load-table"><thead><tr><th>Atleta</th><th>PSE</th><th>Min.</th><th>UA</th><th>Situação</th>{!readOnly&&<th className="load-no-print">Ações</th>}</tr></thead><tbody>{rows.map(e=><tr key={e.id} className={rowFilter!=='all'&&rowFilter!==e.status?'load-row-hidden':undefined}><th>{e.athlete_name}</th><td data-label="PSE">{e.pse??'—'}</td><td data-label="Min.">{e.minutes??'—'}</td><td data-label="UA">{e.status==='received'&&e.pse!==null&&e.minutes!==null?loadUA(e.pse,e.minutes):'—'}</td><td data-label="Situação"><span className={'load-status '+e.status}>{statusText[e.status]}</span></td>{!readOnly&&<td className="load-no-print load-table-actions"><div className="load-actions">{e.status==='pending'&&!selectedSession.closed_at&&<button className="primary-button" disabled={busy} onClick={()=>void run(async()=>{const token=await issueLink(e.id);setLink({name:e.athlete_name,url:buildLink(token)})},false)}><Link2 size={14}/> Gerar link</button>}<button className="secondary-button" disabled={busy} onClick={()=>setCorrection(e)}>Corrigir</button></div></td>}</tr>)}</tbody></table>{!filteredRows.length&&<p className="load-note load-empty-filter load-no-print">Nenhum atleta neste filtro.</p>}</div>
+          <p className="load-note">{summary.awaitingResponse} aguardam PSE · {summary.awaitingMinutes} aguardam minutos · {summary.absent} ausentes · {selectedSession.closed_at?'Coleta encerrada':'Coleta aberta'}. Carga em UA disponível somente após PSE e minutos. Atualização automática a cada 15 segundos quando a tela está aberta.</p>
+          <div className="load-row-filters load-no-print" aria-label="Filtrar atletas">{([['all','Todos',rows.length],['pending','Pendentes',summary.awaitingResponse],['partial','Aguardando minutos',summary.awaitingMinutes],['received','Recebidos',summary.responses],['absent','Ausentes',summary.absent]] as const).map(([key,label,count])=><button type="button" aria-pressed={rowFilter===key} key={key} onClick={()=>setRowFilter(key)}>{label} <b>{count}</b></button>)}</div>
+          <div className="load-table-scroll"><table className="load-table"><thead><tr><th>Atleta</th><th>PSE</th><th>Min.</th><th>UA</th><th>Situação</th>{!readOnly&&<th className="load-no-print">Ações</th>}</tr></thead><tbody>{rows.map(e=><tr key={e.id} className={rowFilter!=='all'&&rowFilter!==e.status?'load-row-hidden':undefined}><th>{e.athlete_name}</th><td data-label="PSE">{e.pse??'—'}</td><td data-label="Min.">{!readOnly&&e.status!=='absent'?<MinutesField key={e.id} entry={e} busy={busy} onSave={minutes=>void run(async()=>{await setLoadMinutes(e.id,minutes);setNotice('Minutos registrados pela comissão.')})}/>:e.minutes??'—'}{!readOnly&&e.status!=='absent'&&<span className="load-print-only">{e.minutes??'—'}</span>}</td><td data-label="UA">{e.status==='received'&&e.pse!==null&&e.minutes!==null?loadUA(e.pse,e.minutes):'—'}</td><td data-label="Situação"><span className={'load-status '+e.status}>{statusText[e.status]}</span></td>{!readOnly&&<td className="load-no-print load-table-actions"><div className="load-actions">{e.status==='pending'&&!selectedSession.closed_at&&<button className="primary-button" disabled={busy} onClick={()=>void run(async()=>{const token=await issueLink(e.id);setLink({name:e.athlete_name,url:buildLink(token)})},false)}><Link2 size={14}/> Gerar link</button>}{(e.status==='received'||e.status==='partial')&&<button className="secondary-button" disabled={busy} onClick={()=>void run(async()=>setMonitoring({entry:e,session:selectedSession,data:await readMonitoring(e.id)}),false)}>Monitoramento</button>}<button className="secondary-button" disabled={busy} onClick={()=>setCorrection(e)}>Corrigir</button></div></td>}</tr>)}</tbody></table>{!filteredRows.length&&<p className="load-note load-empty-filter load-no-print">Nenhum atleta neste filtro.</p>}</div>
           {!readOnly&&<div className="load-actions load-no-print">{!selectedSession.closed_at&&<button className="secondary-button" disabled={busy} onClick={()=>{if(window.confirm('Encerrar a coleta? Links pendentes deixarão de aceitar respostas. Correções da comissão continuam registradas.'))void run(async()=>{await closeLoad(selectedSession.id);setNotice('Coleta encerrada.')})}}><Lock size={15}/> Encerrar coleta</button>}<button className="secondary-button" disabled={busy} onClick={()=>void run(async()=>setAudit(await loadAudit(selectedSession.id)),false)}>Histórico de alterações</button></div>}
-          {audit&&<div className="load-audit load-no-print"><h4>Últimos registros de auditoria</h4>{audit.map(a=><div key={a.id}><b>{a.action==='staff_correction'?'Correção':a.action==='athlete_response'?'Resposta do atleta':a.action==='link_issued'?'Link emitido':a.action==='close'?'Encerramento':'Abertura'}</b><small> · {new Date(a.occurred_at).toLocaleString('pt-BR')}{a.reason?` · ${a.reason}`:''}</small>{a.before_state!==null&&a.after_state!==null&&<p className="load-note">{auditState(a.before_state)} → {auditState(a.after_state)}</p>}</div>)}</div>}
+          {audit&&<div className="load-audit load-no-print"><h4>Últimos registros de auditoria</h4>{audit.map(a=><div key={a.id}><b>{a.action==='staff_minutes'?'Minutos informados':a.action==='staff_correction'?'Correção':a.action==='athlete_response'?'Resposta do atleta':a.action==='link_issued'?'Link emitido':a.action==='close'?'Encerramento':'Abertura'}</b><small> · {new Date(a.occurred_at).toLocaleString('pt-BR')}{a.reason?` · ${a.reason}`:''}</small>{a.before_state!==null&&a.after_state!==null&&<p className="load-note">{auditState(a.before_state)} → {auditState(a.after_state)}</p>}</div>)}</div>}
         </>}
       </div>
       <div className="load-card"><div className="load-card-head"><div><h3>Carga semanal por atleta</h3></div><Users size={22}/></div>
@@ -123,7 +135,8 @@ export function LoadTab({teamId,clubName,category,athletes,events,initialEvent,r
       <div className="load-actions load-no-print"><button className="secondary-button" disabled={!entries.length} onClick={()=>downloadBlob(`scouthouse-load-${category}-${week}.csv`,new Blob([exportLoadCsv(sessions,entries)],{type:'text/csv;charset=utf-8'}))}><Download size={16}/> Exportar semana CSV</button><button className="secondary-button" disabled={!entries.length} onClick={()=>window.print()}><Printer size={16}/> Imprimir / salvar PDF</button></div>
       <p className="load-note">A métrica descreve esforço relatado, não diagnostica fadiga, risco de lesão ou prescreve carga.</p>
     </>}
-    {link&&<div className="modal-backdrop" role="presentation"><div className="report-modal" role="dialog" aria-modal="true" aria-label="Link individual"><h3>Link de {link.name}</h3><p>Válido por 48 horas e aceita uma resposta. Gerar outro link invalida o anterior. Compartilhe apenas com este atleta pelo canal autorizado do clube.</p><input className="load-link-input" readOnly value={link.url} aria-label="Link individual do atleta" onFocus={e=>e.target.select()}/>{notice&&<p role="status">{notice}</p>}<div className="modal-actions"><button className="secondary-button" onClick={()=>setLink(null)}>Fechar</button><button className="primary-button" onClick={()=>{navigator.clipboard?.writeText(link.url).then(()=>setNotice('Link copiado.'),()=>setNotice('Selecione e copie o link manualmente.'));if(!navigator.clipboard)setNotice('Selecione e copie o link manualmente.')}}><ClipboardCopy size={15}/> Copiar</button></div></div></div>}
+    {link&&<div className="modal-backdrop" role="presentation"><div className="report-modal" role="dialog" aria-modal="true" aria-label="Link individual"><h3>Link de {link.name}</h3><p>O atleta responde apenas PSE e dor/desconforto. Você informa os minutos na tabela. Válido por 48 horas e aceita uma resposta. Gerar outro link invalida o anterior. Compartilhe apenas com este atleta pelo canal autorizado do clube.</p><input className="load-link-input" readOnly value={link.url} aria-label="Link individual do atleta" onFocus={e=>e.target.select()}/>{notice&&<p role="status">{notice}</p>}<div className="modal-actions"><button className="secondary-button" onClick={()=>setLink(null)}>Fechar</button><button className="primary-button" onClick={()=>{navigator.clipboard?.writeText(link.url).then(()=>setNotice('Link copiado.'),()=>setNotice('Selecione e copie o link manualmente.'));if(!navigator.clipboard)setNotice('Selecione e copie o link manualmente.')}}><ClipboardCopy size={15}/> Copiar</button></div></div></div>}
+    {monitoring&&<MonitoringDialog clubName={clubName} category={category} {...monitoring} onClose={()=>setMonitoring(null)}/>}
     {correction&&<Correction entry={correction} busy={busy} error={error} onCancel={()=>setCorrection(null)} onSave={(status,pse,minutes,reason)=>void run(async()=>{await correctLoad(correction.id,status,pse,minutes,reason);setCorrection(null);setNotice('Correção registrada.')})}/>}
   </section>
 }
@@ -138,6 +151,26 @@ function Correction({entry,busy,error,onCancel,onSave}:{entry:LoadEntry;busy:boo
   const[pse,setPse]=useState(entry.pse===null?'':String(entry.pse))
   const[minutes,setMinutes]=useState(entry.minutes===null?'':String(entry.minutes))
   const[reason,setReason]=useState('')
-  const valid=reason.trim().length>=3&&reason.trim().length<=300&&(status!=='received'||pse!==''&&minutes!==''&&validLoad(Number(pse),Number(minutes)))
-  return <div className="modal-backdrop" role="presentation"><form className="report-modal load-correction" role="dialog" aria-modal="true" aria-label="Corrigir registro" onSubmit={e=>{e.preventDefault();if(valid)onSave(status,status==='received'?Number(pse):null,status==='received'?Number(minutes):null,reason.trim())}}><h3>{entry.athlete_name}</h3><p>Uma correção invalida o link anterior e preserva o histórico.</p><label className="load-label">Situação<select value={status} onChange={e=>setStatus(e.target.value as LoadStatus)}><option value="received">Recebido (registro manual)</option><option value="absent">Ausente / não participou</option><option value="pending">Pendente</option></select></label>{status==='received'&&<><label className="load-label">PSE<input type="number" min="0" max="10" step="1" required value={pse} onChange={e=>setPse(e.target.value)}/></label><label className="load-label">Minutos<input type="number" min="1" max="1440" step="1" required value={minutes} onChange={e=>setMinutes(e.target.value)}/></label></>}<label className="load-label">Motivo obrigatório<input required maxLength={300} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Ex.: duração confirmada pela comissão"/></label>{error&&<div className="notice error" role="alert">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancelar</button><button type="submit" className="primary-button" disabled={busy||!valid}>Registrar correção</button></div></form></div>
+  const valid=reason.trim().length>=3&&reason.trim().length<=300&&(status==='received'?pse!==''&&minutes!==''&&validLoad(Number(pse),Number(minutes)):status==='partial'?pse!==''&&validLoad(Number(pse),1):true)
+  return <div className="modal-backdrop" role="presentation"><form className="report-modal load-correction" role="dialog" aria-modal="true" aria-label="Corrigir registro" onSubmit={e=>{e.preventDefault();if(valid)onSave(status,(status==='received'||status==='partial')?Number(pse):null,status==='received'?Number(minutes):null,reason.trim())}}><h3>{entry.athlete_name}</h3><p>Uma correção invalida o link anterior e preserva o histórico.</p><label className="load-label">Situação<select value={status} onChange={e=>setStatus(e.target.value as LoadStatus)}><option value="received">Recebido (registro manual)</option><option value="partial">PSE recebido, aguardando minutos</option><option value="absent">Ausente / não participou</option><option value="pending">Pendente</option></select></label>{(status==='received'||status==='partial')&&<><label className="load-label">PSE<input type="number" min="0" max="10" step="1" required value={pse} onChange={e=>setPse(e.target.value)}/></label>{status==='received'&&<label className="load-label">Minutos<input type="number" min="1" max="1440" step="1" required value={minutes} onChange={e=>setMinutes(e.target.value)}/></label>}</>}<label className="load-label">Motivo obrigatório<input required maxLength={300} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Ex.: duração confirmada pela comissão"/></label>{error&&<div className="notice error" role="alert">{error}</div>}<div className="modal-actions"><button type="button" className="secondary-button" onClick={onCancel} disabled={busy}>Cancelar</button><button type="submit" className="primary-button" disabled={busy||!valid}>Registrar correção</button></div></form></div>
+}
+
+function MinutesField({entry,busy,onSave}:{entry:LoadEntry;busy:boolean;onSave:(minutes:number)=>void}){
+ const [value,setValue]=useState(entry.minutes===null?'':String(entry.minutes))
+ useEffect(()=>setValue(entry.minutes===null?'':String(entry.minutes)),[entry.minutes])
+ const n=Number(value),valid=value!==''&&Number.isInteger(n)&&n>=1&&n<=1440
+ return <div className="load-minutes load-no-print"><input type="number" inputMode="numeric" min="1" max="1440" step="1" aria-label={'Minutos de '+entry.athlete_name} value={value} placeholder="—" disabled={busy} onChange={e=>setValue(e.target.value)}/><button type="button" className="secondary-button" aria-label={'Salvar minutos de '+entry.athlete_name} disabled={busy||!valid||entry.minutes===n} onClick={()=>onSave(n)}><Check size={14}/> Salvar</button></div>
+}
+function MonitoringDialog({entry,session,data,category,clubName,onClose}:{entry:LoadEntry;session:LoadSession;data:MonitoringReport|null;category:string;clubName:string;onClose:()=>void}){
+ return <div className="modal-backdrop monitoring-backdrop" role="presentation"><article className="report-modal monitoring-dialog" role="dialog" aria-modal="true" aria-label="Relatório de monitoramento do atleta">
+  <h3>Relatório de Monitoramento do Atleta</h3><p>Percepção de esforço e dor · {clubName}</p>
+  <dl className="monitoring-facts"><div><dt>Atleta</dt><dd>{entry.athlete_name}</dd></div><div><dt>Categoria</dt><dd>{category}</dd></div><div><dt>Data</dt><dd>{formatDate(session.event_date)}</dd></div><div><dt>Sessão</dt><dd>{session.event_type} · {session.event_title}</dd></div><div><dt>PSE</dt><dd>{entry.pse??'Não informado'} / 10</dd></div><div><dt>Minutos · UA</dt><dd>{entry.minutes??'Pendente'} · {entry.load_ua??'Pendente'}</dd></div></dl>
+  {!data?<p>Informação sobre dor não coletada para esta resposta (registro anterior ou manual).</p>:<>
+   <h4>Dor ou desconforto: {data.reported?'Sim':'Não'} · Intensidade {data.intensity}/10</h4>
+   <div className="monitoring-report-regions">{painRegions.map(([id,label])=><div key={id}><span>{label}</span><b>{data.regions.includes(id)?'Sim':'Não'}</b></div>)}</div>
+   <h4>Observações</h4><p className="monitoring-notes">{data.notes||'Nenhuma observação informada.'}</p>
+  </>}
+  <p className="load-note">Dados individuais e confidenciais. Relato de acompanhamento, não diagnóstico. Compartilhe somente com pessoa autorizada pelo clube.</p>
+  <div className="modal-actions load-no-print"><button className="secondary-button" onClick={onClose}>Fechar</button><button className="primary-button" onClick={()=>window.print()}><Printer size={16}/> Imprimir relatório</button></div>
+ </article></div>
 }

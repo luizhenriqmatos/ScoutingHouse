@@ -1,11 +1,11 @@
-import { readMigrated } from '../lib/storageKeys'
-import { singleEventByDate } from '../lib/calendar'
-import { uid } from '../shared/lib/ids'
+import { readMigrated } from '../lib/storageKeys.ts'
+import { singleEventByDate } from '../lib/calendar.ts'
+import { uid } from '../shared/lib/ids.ts'
 import {
   type AppData, type Athlete, type CalendarEvent, type CategoryData, type CategoryId, type Evaluation,
   type FinishingMetric, type Foot, type GameMetric, type SessionRecord, type Stats,
   CATEGORIES, EMPTY_FINISHING, EMPTY_GAME, FEET,
-} from '../types'
+} from '../types/index.ts'
 
 export const STORAGE_KEY = 'scouthouse_hub_state_v1'
 /** Chave anterior ao nome ScoutHouse: lida e copiada, nunca apagada (migração de leitura). */
@@ -121,6 +121,8 @@ export function normalizeSession(raw: unknown, category: CategoryId, footById: M
     eventId: linked,
     eventType,
     stats,
+    ...(typeof session.matchId === 'string' && session.matchId ? {matchId:session.matchId}:{}),
+    ...(typeof session.minutesPlayed === 'number' && Number.isFinite(session.minutesPlayed) && session.minutesPlayed>=0 ? {minutesPlayed: Math.floor(session.minutesPlayed)}:{}),
     ...(typeof session.legacyPasses === 'number' ? { legacyPasses: session.legacyPasses } : legacyPasses ? { legacyPasses } : {}),
     schemaVersion: 2,
   }

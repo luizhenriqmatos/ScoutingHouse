@@ -1,4 +1,4 @@
-export type LoadStatus = 'pending' | 'received' | 'absent'
+export type LoadStatus = 'pending' | 'partial' | 'received' | 'absent'
 export type LoadSession = {
   id: string; event_id: string; event_date: string; event_title: string; event_type: 'Treino' | 'Jogo'; md_tag: string; closed_at: string | null
 }
@@ -20,7 +20,7 @@ export function summarize(entries: LoadEntry[]) {
   const valid = entries.filter(received)
   const loads = valid.map(e => loadUA(e.pse!,e.minutes!))
   const expected = entries.filter(e => e.status !== 'absent').length
-  return { expected, responses: valid.length, pending: expected-valid.length, absent: entries.length-expected,
+  return { expected, responses: valid.length, pending: expected-valid.length, awaitingMinutes: entries.filter(e=>e.status==='partial').length, awaitingResponse: entries.filter(e=>e.status==='pending').length, absent: entries.length-expected,
     mean: loads.length ? loads.reduce((a,b)=>a+b,0)/loads.length : null,
     max: loads.length ? Math.max(...loads) : null, coverage: expected ? valid.length/expected : null }
 }
@@ -55,7 +55,22 @@ export function exportLoadCsv(sessions: LoadSession[],entries: LoadEntry[]) {
   const lines=[['Data','Evento','MD','Atleta','Situação','PSE','Minutos','Carga (UA)']]
   for (const e of entries) {
     const s=map.get(e.session_id); if(!s)continue
-    lines.push([s.event_date,s.event_title,s.md_tag,e.athlete_name,e.status==='received'?'Recebido':e.status==='absent'?'Ausente':'Pendente',e.pse===null?'':String(e.pse),e.minutes===null?'':String(e.minutes),received(e)?String(loadUA(e.pse!,e.minutes!)):''])
+    lines.push([s.event_date,s.event_title,s.md_tag,e.athlete_name,e.status==='received'?'Recebido':e.status==='partial'?'Aguardando minutos':e.status==='absent'?'Ausente':'Pendente',e.pse===null?'':String(e.pse),e.minutes===null?'':String(e.minutes),received(e)?String(loadUA(e.pse!,e.minutes!)):''])
   }
   return '\uFEFF'+lines.map(row=>row.map(csvCell).join(';')).join('\r\n')
 }
+
+export const painRegions = [
+ ['lombar','Região lombar'],['quadril_virilha','Quadril / virilha (adutores)'],['coxa_anterior','Anterior da coxa (quadríceps)'],
+ ['coxa_posterior','Posterior da coxa (isquiotibiais)'],['joelho','Joelho'],['panturrilha','Panturrilha'],['tornozelo','Tornozelo'],['pe','Pé'],
+] as const
+export type PainRegion=typeof painRegions[number][0]
+export type PainReport={reported:boolean;regions:PainRegion[];intensity:number;notes:string}
+export type MonitoringReport=PainReport&{responded_at:string}
+export function validMonitoring(pse:number|null,pain:boolean|null,regions:PainRegion[],intensity:number|null,notes:string){
+ if(pse===null||!Number.isInteger(pse)||pse<0||pse>10||pain===null||notes.length>500)return false
+ if(regions.some(r=>!painRegions.some(([id])=>r===id))||new Set(regions).size!==regions.length)return false
+ return pain?regions.length>0&&intensity!==null&&Number.isInteger(intensity)&&intensity>=1&&intensity<=10:regions.length===0&&intensity===0
+}
+export const effortLabels=['Nenhum','Muito leve','Leve','Moderado','Moderado','Forte','Forte','Muito forte','Muito forte','Quase máximo','Máximo'] as const
+export const effortColors=['#dce7ea','#c7ebce','#abe3b6','#d6e79b','#f4ec90','#ffe28b','#ffcc8a','#ffb089','#ff9b96','#f9858c','#f57883'] as const

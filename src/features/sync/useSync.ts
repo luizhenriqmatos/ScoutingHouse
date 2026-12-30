@@ -61,6 +61,7 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
   const dataRef = useRef(data)
   dataRef.current = data
   const busy = useRef(false)
+  const teamRef=useRef(team);teamRef.current=team
   const again = useRef(false)
 
   useEffect(() => {
@@ -88,8 +89,8 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
 
   /** Envia mudanças locais. Se outra sincronização estiver rodando, agenda mais uma rodada. */
   const push = useCallback(async () => {
-    if (!supabase || !team || team.role === 'leitura') return
-    if (busy.current) { again.current = true; return }
+    if (!supabase || !team || team.role === 'leitura') return false
+    if (busy.current) { again.current = true; return false }
     busy.current = true
     try {
       const current = dataRef.current
@@ -105,13 +106,30 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
       const now = new Date().toISOString()
       persist({ pushed: result.pushed, lastSyncAt: now })
       setLastSyncAt(now)
-      setStatus('synced')
-      setError('')
-    } catch (err) { fail(err) } finally {
+      if(result.conflicts.length){
+        setStatus('error')
+        setError('Calendário, elenco e registros independentes sincronizados. Há '+result.conflicts.length+' sessão(ões) de jogo ao vivo divergente(s), preservada(s) neste aparelho para revisão. Não limpe os dados.')
+      }else{setStatus('synced');setError('')}
+      return true
+    } catch (err) { fail(err);return false } finally {
       busy.current = false
       if (again.current) { again.current = false; void push() }
     }
   }, [team, setData])
+
+  /** Antes da coleta, espere um envio real de agenda/elenco. Conflitos do scout
+   * oficial permanecem locais e visíveis, sem bloquear dados independentes. */
+  const syncForLoad = useCallback(async () => {
+    if(!team||team.role==='leitura'||!navigator.onLine)throw Error('Conecte-se à internet e ao clube para sincronizar calendário e elenco.')
+    const deadline=Date.now()+15000
+    while(busy.current){
+      if(Date.now()>=deadline)throw Error('A sincronização ainda está em andamento. Tente abrir a coleta novamente.')
+      await new Promise(resolve=>window.setTimeout(resolve,100))
+    }
+    if(teamRef.current?.id!==team.id)throw Error('O clube mudou. Abra novamente a coleta.')
+    if(!(await push()))throw Error('Calendário e elenco ainda não foram confirmados pelo servidor. Confira a conexão e Time e Sincronização; tente novamente.')
+    if(teamRef.current?.id!==team.id)throw Error('O clube mudou. Abra novamente a coleta.')
+  },[team,push])
 
   /** Baixa do servidor, mescla com o aparelho e sobe o que ficou só aqui. */
   const pull = useCallback(async (target = team) => {
@@ -121,7 +139,7 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
     try {
       setStatus('syncing')
       const remote = await pullTeam(supabase, target.id)
-      const mergedRaw = mergeRemote(dataRef.current, remote, target.id)
+      const mergedRaw = mergeRemote(dataRef.current, remote, target.id, saved.current.pushed ?? {})
       const fromServer = mergedRaw.fromServer
       // D-K: o que o membro não pode ver não fica no aparelho
       const merged = restrictToCategories(mergedRaw.data, target.categories)
@@ -330,7 +348,7 @@ export function useSync(data: AppData, setData: (updater: (previous: AppData) =>
   return {
     enabled: Boolean(supabase), session, status, error, team, clubs, clubsLoaded, canCreate, readOnly, lastSyncAt, pendingInvite, inviteError,
     recovery, dismissRecovery: () => setRecovery(false), profileName, setProfileName, clubCategories, addCategory,
-    syncNow: () => pull(), enterClub, leaveClub, newClub, joinWithCode, refreshClubs, signIn, signUp, signOut, requestPasswordReset, setNewPassword, team$,
+    syncNow: () => pull(), syncForLoad, enterClub, leaveClub, newClub, joinWithCode, refreshClubs, signIn, signUp, signOut, requestPasswordReset, setNewPassword, team$,
   }
 }
 
